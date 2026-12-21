@@ -1,8 +1,8 @@
 // Session-scoped notes for OpenCode Desktop (native editor + preview toggle + tabs).
 // Current-session tab edits ui.field Markdown; All-sessions tab lists archived notes.
 // Entries: composer pill, /note command (mod+shift+m).
-// Drafts and notes live in Store.SessionValue per session; archive mirrors saved
-// notes in a global Store.Value so other sessions' notes can be browsed.
+// Drafts and notes live in Store.SessionValue per session; archive mirrors both
+// saved notes and drafts in a global Store.Value so other sessions can be browsed.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
@@ -74,12 +74,14 @@ module.exports = plugin.defineWindow((ctx) => {
     return title || fallback || "未命名会话";
   }
 
-  // Mirror this session's saved notes into the global archive, replacing its
-  // previous entries. Drafts stay session-local until submitted.
+  // Mirror this session's notes and draft into the global archive, replacing its
+  // previous entries. Drafts carry draft: true so they are not re-imported as notes.
   function syncArchive(session) {
     if (!session) return;
     const prev = archiveItems();
-    const prevTitle = (prev.find((x) => x && x.sessionId === session) || {}).sessionTitle || "";
+    const prevSession = prev.filter((x) => x && x.sessionId === session);
+    const prevTitle = (prevSession[0] || {}).sessionTitle || "";
+    const prevDraft = prevSession.find((x) => x && x.draft);
     const title = sessionTitle(session, prevTitle);
     const next = prev.filter((x) => x && x.sessionId !== session);
     const v = get(session);
@@ -93,26 +95,40 @@ module.exports = plugin.defineWindow((ctx) => {
         created: typeof n.created === "number" ? n.created : 0,
       });
     }
+    if (v.draft) {
+      next.push({
+        id: "__draft__",
+        sessionId: session,
+        sessionTitle: title,
+        text: v.draft,
+        created: prevDraft && typeof prevDraft.created === "number" ? prevDraft.created : Date.now(),
+        draft: true,
+      });
+    }
     archive.Set({ items: next });
   }
 
-  // Restore notes from the archive when the per-session store has none
+  // Restore notes/draft from the archive when the per-session store has none
   // (for example after the 50-session session-store window evicted it).
   function hydrateSession(session) {
     if (!session) return;
     const v = get(session);
-    if (v.items.length) return;
-    const restored = archiveItems()
-      .filter((x) => x && x.sessionId === session && typeof x.id === "string")
+    const entries = archiveItems().filter((x) => x && x.sessionId === session);
+    if (!entries.length) return;
+    const archivedItems = entries
+      .filter((x) => !x.draft && typeof x.id === "string")
       .map((x) => ({
         id: x.id,
         text: typeof x.text === "string" ? x.text : "",
         created: typeof x.created === "number" ? x.created : 0,
       }));
-    if (restored.length) put(session, { items: restored, draft: v.draft });
+    const draftEntry = entries.find((x) => x && x.draft && typeof x.text === "string");
+    const items = v.items.length ? v.items : archivedItems;
+    const draft = v.draft ? v.draft : draftEntry ? draftEntry.text : "";
+    if (items !== v.items || draft !== v.draft) put(session, { items, draft });
   }
 
-  // One-time import of notes written before the global archive existed.
+  // One-time import of notes/drafts written before the global archive existed.
   // Scans known sessions once; later changes arrive through syncArchive calls.
   function discoverArchive() {
     if (migrated) return;
@@ -138,7 +154,8 @@ module.exports = plugin.defineWindow((ctx) => {
         continue;
       }
       const items = v && Array.isArray(v.items) ? v.items : [];
-      if (!items.length) continue;
+      const draft = v && typeof v.draft === "string" ? v.draft : "";
+      if (!items.length && !draft) continue;
       const title = (typeof s.title === "string" && s.title.trim()) || sessionTitle(s.id, "");
       for (const n of items) {
         if (!n || typeof n.id !== "string") continue;
@@ -148,6 +165,16 @@ module.exports = plugin.defineWindow((ctx) => {
           sessionTitle: title,
           text: typeof n.text === "string" ? n.text : "",
           created: typeof n.created === "number" ? n.created : 0,
+        });
+      }
+      if (draft) {
+        next.push({
+          id: "__draft__",
+          sessionId: s.id,
+          sessionTitle: title,
+          text: draft,
+          created: typeof s.updated === "number" ? s.updated : typeof s.created === "number" ? s.created : 0,
+          draft: true,
         });
       }
       known.add(s.id);
@@ -393,6 +420,7 @@ module.exports = plugin.defineWindow((ctx) => {
               [
                 ui.row({ gap: 8, align: "center", wrap: true }, [
                   ui.pill({ text: label, icon: "notes:logo" }),
+                  item.draft ? ui.pill({ text: "草稿" }) : ui.text(""),
                   ui.text(new Date(item.created || 0).toLocaleString(), MUTED),
                   item.sessionId === session ? ui.text("当前会话", MUTED) : ui.text(""),
                 ]),
