@@ -477,17 +477,28 @@ module.exports = plugin.defineWindow((ctx) => {
                 },
                 [ui.markdown({ source: previewText, size: "small" })]
               )
-            : ui.field({
-                key: "notes-editor",
-                editor,
-                multiline: true,
-                mono: true,
-                w: "full",
-                h: PANE_H,
-                placeholder: editingId
-                  ? "正在编辑这条笔记（自动保存）…  Mod+Enter 完成"
-                  : "记下待追问的问题…  输入即自动保存，Mod+Enter 记为一条",
-              }),
+            : ui.col(
+                {
+                  key: "notes-editor-hit",
+                  w: "full",
+                  h: PANE_H,
+                  cursor: "text",
+                  onPress: focusEditor,
+                },
+                [
+                  ui.field({
+                    key: "notes-editor",
+                    editor,
+                    multiline: true,
+                    mono: true,
+                    w: "full",
+                    h: PANE_H,
+                    placeholder: editingId
+                      ? "正在编辑这条笔记（自动保存）…  Mod+Enter 完成"
+                      : "记下待追问的问题…  输入即自动保存，Mod+Enter 记为一条",
+                  }),
+                ]
+              ),
           ui.row(ROW, [
             ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }),
             editingId

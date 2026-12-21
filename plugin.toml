@@ -1,6 +1,6 @@
 id = "notes"
 name = "Session Notes"
-version = "0.7.4"
+version = "0.7.5"
 contract = "1.22"
 entry = "init.js"
 description = "OpenCode Desktop 会话笔记：随手记自动保存，跨会话总览，点会话标题跳回原会话。"
