@@ -16,6 +16,8 @@ Session-scoped Markdown notes for OpenCode Desktop V2 (plugin contract 1.22).
 Copy this folder to `~/.config/opencode/plugins/session-notes`, then enable it in
 OpenCode Desktop: **Settings → Extensions → Plugins → Session Notes**.
 
+中文安装教程（含 AI 安装 prompt）见 [INSTALL.md](./INSTALL.md)。
+
 ## Files
 
 - `plugin.toml` — GUI plugin manifest (`notes`, contract 1.22)
