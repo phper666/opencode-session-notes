@@ -44,11 +44,11 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 1. 打开 OpenCode Desktop
 2. 进入 **Settings → Extensions → Plugins**
 3. 找到 **Session Notes / notes**，打开开关并批准
-4. 在会话输入框上方点「笔记」胶囊，或按 `mod+shift+m` / 输入 `/note`
+4. 在会话输入框上方点「笔记」胶囊，或按 `⌘+Shift+M`（Windows/Linux 为 `Ctrl+Shift+M`）/ 输入 `/note`
 
 ## 使用方式
 
-- **当前会话**：左侧单栏 Markdown 编辑器，输入即自动保存；`Mod+Enter` 记为一条笔记
+- **当前会话**：单栏 Markdown 编辑器，输入即自动保存；`⌘+Enter`（Windows/Linux：`Ctrl+Enter`）记为一条笔记
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接
 - 底部「预览 / 返回编辑」切换渲染视图
 - 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览，草稿带「草稿」标签，点击会话标题 tag 可直接跳到该会话
