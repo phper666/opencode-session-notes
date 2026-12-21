@@ -52,7 +52,7 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接
 - 底部「预览 / 返回编辑」切换渲染视图
 - 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览
-- 已保存笔记按会话隔离；草稿只有提交后才进入全部会话总览
+- 已保存笔记和草稿都按会话隔离；全部会话总览会同时显示草稿（带「草稿」标签）
 
 ## 更新
 
@@ -67,7 +67,7 @@ git -C ~/.config/opencode/plugins/session-notes pull --ff-only
 - `plugin.toml` 不申请任何特权 `capabilities`（不使用 embeds / network / process 等）
 - 存储仅使用 OpenCode 本地插件 store：
   - `notes`（session 级）：当前会话的草稿和笔记
-  - `allNotes`（global 级）：已保存笔记的跨会话归档，用于「全部会话」总览
+  - `allNotes`（global 级）：已保存笔记与草稿的跨会话归档，用于「全部会话」总览
 
 ## 常见问题
 

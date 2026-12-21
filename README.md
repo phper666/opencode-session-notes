@@ -9,7 +9,7 @@ Session-scoped Markdown notes for OpenCode Desktop V2 (plugin contract 1.22).
 - Bottom `预览 / 返回编辑` toggle for rendered Markdown
 - `Mod+Enter` records the draft as a note (or finishes editing an existing note)
 - Tabs: `当前会话` (editable session notes) and `全部会话` (read-only cross-session overview)
-- Notes survive restarts; per-session store plus a global archive (`allNotes`)
+- Notes and drafts survive restarts; per-session store plus a global archive (`allNotes`)
 
 ## Install (local development)
 
@@ -27,4 +27,4 @@ OpenCode Desktop: **Settings → Extensions → Plugins → Session Notes**.
 ## Storage
 
 - `notes` (session scope): `{ items: [{ id, text, created }], draft }`
-- `allNotes` (global scope): archived copies of saved notes used by the `全部会话` tab
+- `allNotes` (global scope): archived copies of saved notes and drafts used by the `全部会话` tab
