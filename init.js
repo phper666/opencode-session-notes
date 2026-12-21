@@ -35,6 +35,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let loading = false;
   let preview = false;
   let tab = "current";
+  let migrated = false;
 
   function get(session) {
     const v = notes.Get(session);
@@ -111,6 +112,50 @@ module.exports = plugin.defineWindow((ctx) => {
     if (restored.length) put(session, { items: restored, draft: v.draft });
   }
 
+  // One-time import of notes written before the global archive existed.
+  // Scans known sessions once; later changes arrive through syncArchive calls.
+  function discoverArchive() {
+    if (migrated) return;
+    migrated = true;
+    let sessions = [];
+    try {
+      sessions = Sessions.List() || [];
+    } catch (err) {
+      sessions = [];
+    }
+    sessions = sessions
+      .filter((s) => s && typeof s.id === "string" && s.id)
+      .sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+    const next = archiveItems().slice();
+    const known = new Set(next.map((x) => x && x.sessionId));
+    let changed = false;
+    for (const s of sessions) {
+      if (known.has(s.id)) continue;
+      let v;
+      try {
+        v = notes.Get(s.id);
+      } catch (err) {
+        continue;
+      }
+      const items = v && Array.isArray(v.items) ? v.items : [];
+      if (!items.length) continue;
+      const title = (typeof s.title === "string" && s.title.trim()) || sessionTitle(s.id, "");
+      for (const n of items) {
+        if (!n || typeof n.id !== "string") continue;
+        next.push({
+          id: n.id,
+          sessionId: s.id,
+          sessionTitle: title,
+          text: typeof n.text === "string" ? n.text : "",
+          created: typeof n.created === "number" ? n.created : 0,
+        });
+      }
+      known.add(s.id);
+      changed = true;
+    }
+    if (changed) archive.Set({ items: next });
+  }
+
   function allNotes() {
     return archiveItems()
       .filter((x) => x && typeof x.text === "string")
@@ -119,7 +164,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function switchTab(next, session) {
     if (session) activeSession = session;
-    if (next === "all") syncArchive(targetSession());
+    if (next === "all") {
+      discoverArchive();
+      syncArchive(targetSession());
+    }
     tab = next === "all" ? "all" : "current";
     dirty.Fire();
     if (tab === "current" && !preview) focusEditor();
