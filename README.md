@@ -1,42 +1,45 @@
 # Session Notes
 
-OpenCode Desktop V2（GUI 插件 contract `1.22`）的会话笔记插件：把随手记的 Markdown 笔记按会话分开保存，同时提供跨会话总览。
+在 OpenCode Desktop 里随手记会话笔记：输入自动保存，跨会话回看，点一下跳回原会话。
 
-## 项目简介（中文）
+## 解决的痛点
 
-Session Notes 是给 OpenCode Desktop 用的原生 GUI 插件，不依赖内嵌网页或外部编辑器。它把笔记入口放在每个会话输入框上方的「笔记」胶囊、标题栏外的 `/note` 命令以及 `mod+shift+m` 快捷键里，弹框打开即可直接输入。
+- **聊久了容易忘**：输入框上方点「笔记」或按 `mod+shift+m`，随手记下待追问的问题；输入即自动保存，关掉或重启都不丢。
+- **笔记散落在不同会话**：顶部「全部会话」汇总所有会话的笔记和草稿，每条带所属会话标题；点击会话标题直接跳回那个会话。
+- **不想装重型编辑器**：原生 Markdown 输入 + 格式工具栏 + 预览按钮，秒开、不卡、不加载网页。
 
-输入内容会自动保存为当前会话的草稿，关闭弹框或重启应用都不会丢；按 `Mod+Enter` 会把它记成一条正式笔记。编辑器带常用 Markdown 格式工具栏（加粗、斜体、标题、列表、有序列表、引用、行内代码、链接），底部有「预览 / 返回编辑」切换渲染效果。顶部两个标签分别管理「当前会话」和「全部会话」：
+## 截图
 
-- **当前会话**：编辑当前会话的草稿和已保存笔记，可继续编辑或删除笔记
-- **全部会话**：只读总览所有会话的已保存笔记和草稿，草稿带「草稿」标签；每条笔记显示所属会话标题（tag）和时间，点击会话标题可直接跳到对应会话
+界面示意（实际外观随 OpenCode 主题和系统字体略有差异）：
 
-旧版本或未打开过笔记弹框的会话会在首次进入「全部会话」时自动扫描并归档，草稿也会一并显示。
+![当前会话](docs/screenshots/current-session.png)
 
-## Features
+![全部会话](docs/screenshots/all-sessions.png)
 
-- Composer pill and `/note` command (`mod+shift+m`) to open the notes dialog
-- Current-session Markdown editor with formatting toolbar and auto-save
-- Bottom `预览 / 返回编辑` toggle for rendered Markdown
-- `Mod+Enter` records the draft as a note (or finishes editing an existing note)
-- Tabs: `当前会话` (editable session notes + draft) and `全部会话` (read-only cross-session overview including drafts)
-- Click a session title tag in `全部会话` to open and focus that session
-- Notes and drafts survive restarts; per-session store plus a global archive (`allNotes`)
+## 功能
 
-## Install (local development)
+- 输入框胶囊按钮、`/note`、`mod+shift+m` 打开笔记弹框
+- 当前会话：Markdown 源码编辑、格式工具栏、自动保存草稿、底部「预览 / 返回编辑」
+- `Mod+Enter` 把草稿记为一条笔记，或完成对已有笔记的编辑
+- 全部会话：只读跨会话总览，包含已保存笔记和草稿（草稿带「草稿」标签）
+- 点击全部会话里的会话标题 tag → 关闭弹框并跳转/聚焦对应会话
+- 笔记与草稿按会话隔离，重启保留；首次进入全部会话会归档旧会话内容
 
-Copy this folder to `~/.config/opencode/plugins/session-notes`, then enable it in
-OpenCode Desktop: **Settings → Extensions → Plugins → Session Notes**.
+## 安装
 
-中文安装教程（含 AI 安装 prompt）见 [INSTALL.md](./INSTALL.md)。
+把仓库放到 `~/.config/opencode/plugins/session-notes`，在 OpenCode Desktop 里打开
+**Settings → Extensions → Plugins → Session Notes** 启用。
 
-## Files
+详细中文教程（含 AI 安装 prompt）见 [INSTALL.md](./INSTALL.md)。
 
-- `plugin.toml` — GUI plugin manifest (`notes`, contract 1.22)
-- `init.js` — plugin implementation
-- `icons/logo.svg` — composer pill and session tag icon
+## 文件
 
-## Storage
+- `plugin.toml` — GUI 插件清单（`notes`，contract 1.22）
+- `init.js` — 插件实现
+- `icons/logo.svg` — 胶囊/会话 tag 图标
+- `docs/screenshots/` — README 界面示意截图
 
-- `notes` (session scope): `{ items: [{ id, text, created }], draft }`
-- `allNotes` (global scope): archived copies of saved notes and drafts used by the `全部会话` tab
+## 存储
+
+- `notes`（session 级）：`{ items: [{ id, text, created }], draft }`
+- `allNotes`（global 级）：已保存笔记和草稿的跨会话归档，供「全部会话」总览使用

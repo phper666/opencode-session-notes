@@ -1,9 +1,9 @@
 id = "notes"
 name = "Session Notes"
-version = "0.7.3"
+version = "0.7.4"
 contract = "1.22"
 entry = "init.js"
-description = "OpenCode Desktop 会话笔记插件：输入即自动保存草稿，Markdown 工具栏与渲染预览，当前会话编辑 + 全部会话（含草稿）只读总览，点击会话标题可跳转"
+description = "OpenCode Desktop 会话笔记：随手记自动保存，跨会话总览，点会话标题跳回原会话。"
 
 [[stores]]
 name = "notes"
