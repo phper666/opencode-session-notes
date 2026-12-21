@@ -21,6 +21,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Store = ctx.GetService("Store");
   const Toast = ctx.GetService("Toast");
   const Dialog = ctx.GetService("Dialog");
+  const Tabs = ctx.GetService("Tabs");
 
   const notes = Store.SessionValue("notes", { items: [], draft: "" });
   const archive = Store.Value("allNotes", { items: [] });
@@ -198,6 +199,14 @@ module.exports = plugin.defineWindow((ctx) => {
     tab = next === "all" ? "all" : "current";
     dirty.Fire();
     if (tab === "current" && !preview) focusEditor();
+  }
+
+  function openSession(sessionId) {
+    if (!sessionId) return;
+    Dialog.Close();
+    if (!Tabs.Open({ sessionId, focus: true })) {
+      Toast.Info("无法打开该会话");
+    }
   }
 
   function focusEditor() {
@@ -419,7 +428,12 @@ module.exports = plugin.defineWindow((ctx) => {
               },
               [
                 ui.row({ gap: 8, align: "center", wrap: true }, [
-                  ui.pill({ text: label, icon: "notes:logo" }),
+                  ui.pill({
+                    text: label,
+                    icon: "notes:logo",
+                    help: "打开对应会话",
+                    onPress: () => openSession(item.sessionId),
+                  }),
                   item.draft ? ui.pill({ text: "草稿" }) : ui.text(""),
                   ui.text(new Date(item.created || 0).toLocaleString(), MUTED),
                   item.sessionId === session ? ui.text("当前会话", MUTED) : ui.text(""),
@@ -515,7 +529,7 @@ module.exports = plugin.defineWindow((ctx) => {
               }),
               ui.text(
                 tab === "all"
-                  ? `${all.length} 条笔记 · ${allSessions} 个会话`
+                  ? `${all.length} 条笔记 · ${allSessions} 个会话 · 点会话标题跳转`
                   : `${v.items.length} 条笔记 · 仅当前会话`,
                 MUTED
               ),

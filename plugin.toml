@@ -1,9 +1,9 @@
 id = "notes"
 name = "Session Notes"
-version = "0.7.2"
+version = "0.7.3"
 contract = "1.22"
 entry = "init.js"
-description = "Session-scoped notes: editor, preview toggle, current-session and all-sessions tabs"
+description = "OpenCode Desktop 会话笔记插件：输入即自动保存草稿，Markdown 工具栏与渲染预览，当前会话编辑 + 全部会话（含草稿）只读总览，点击会话标题可跳转"
 
 [[stores]]
 name = "notes"
