@@ -557,7 +557,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function setViewerZoom(next) {
     if (!imageViewer) return;
-    imageViewer = { ...imageViewer, zoom: Math.min(4, Math.max(0.25, Math.round(next * 100) / 100)) };
+    imageViewer = { ...imageViewer, zoom: Math.min(4, Math.max(0.25, Math.round(next * 1000) / 1000)) };
     dirty.Fire();
   }
 
@@ -565,7 +565,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!imageViewer) return;
     const dy = Number(event && event.dy) || 0;
     if (!dy) return;
-    const step = event && event.precise === false ? 0.12 : 0.012;
+    const step = event && event.precise === false ? 0.12 : 0.02;
     setViewerZoom(imageViewer.zoom * Math.exp(-dy * step));
   }
 
@@ -622,17 +622,15 @@ module.exports = plugin.defineWindow((ctx) => {
           onScroll: zoomFromScroll,
         }, [
           ui.col({ key: "viewer-image-box", w, h, border: "border-weak", borderWidth: 1, radius: 8, clip: 8 }, [
-            ui.surface({
-              key: "viewer-image",
-              image,
-              w: "full",
-              h: "full",
-              fit: "contain",
-              radius: 6,
-              label: item.alt || "图片",
-              onScroll: zoomFromScroll,
-            }),
+            ui.image({ key: "viewer-image", image, w: "full", h: "full", fit: "contain", radius: 6, label: item.alt || "图片" }),
           ]),
+          ui.surface({
+            key: "viewer-wheel",
+            pin: { top: 0, left: 0, right: 0, bottom: 0 },
+            w: "full",
+            h: "full",
+            onScroll: zoomFromScroll,
+          }),
         ]),
       ]),
     ]);
