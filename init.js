@@ -105,6 +105,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let preview = false;
   let tab = "current";
   let migrated = false;
+  let lightbox = null;
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -421,6 +422,7 @@ module.exports = plugin.defineWindow((ctx) => {
       discoverArchive();
       syncArchive(targetSession());
     }
+    lightbox = null;
     tab = next === "all" ? "all" : "current";
     dirty.Fire();
     if (tab === "current" && !preview) focusEditor();
@@ -434,6 +436,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function togglePreview() {
     preview = !preview;
+    lightbox = null;
     dirty.Fire();
     if (!preview) focusEditor();
   }
@@ -447,6 +450,7 @@ module.exports = plugin.defineWindow((ctx) => {
     activeSession = session;
     preview = false;
     tab = "current";
+    lightbox = null;
     let note = loadSession(session);
     if (!note.text) {
       const archived = archiveItems().find((x) => x && x.sessionId === session && x.text);
@@ -497,12 +501,18 @@ module.exports = plugin.defineWindow((ctx) => {
     return blocks;
   }
 
+  function previewImageId(src) {
+    const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
+    if (relative) return Images.LoadWorkspace(src.replace(/^\.\//, ""), { maxSize: 1400 });
+    return Images.Load(src, { maxSize: 1400 });
+  }
+
   function previewImageVersion(text) {
     return previewBlocks(text)
-      .filter((b) => b.type === "image" && b.src && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(b.src))
+      .filter((b) => b.type === "image" && b.src)
       .map((b) => {
         try {
-          const id = Images.LoadWorkspace(b.src.replace(/^\.\//, ""), { maxSize: 1400 });
+          const id = previewImageId(b.src.trim());
           if (!id) return "none";
           const state = Images.State(id);
           return state ? `${state.status}:${state.width || 0}x${state.height || 0}` : "?";
@@ -513,11 +523,11 @@ module.exports = plugin.defineWindow((ctx) => {
       .join(",");
   }
 
-  function imageBox(image, maxH) {
+  function imageBox(image, maxH, maxW) {
     try {
       const state = Images.State(image);
       if (state && state.status === "loaded" && state.width > 0 && state.height > 0) {
-        const scale = Math.min(1, 520 / state.width, maxH / state.height);
+        const scale = Math.min(1, (maxW || 620) / state.width, maxH / state.height);
         return {
           w: Math.max(1, Math.round(state.width * scale)),
           h: Math.max(1, Math.round(state.height * scale)),
@@ -527,32 +537,71 @@ module.exports = plugin.defineWindow((ctx) => {
     return null;
   }
 
-  function previewNodes(text, imageH) {
+  function openLightbox(image, alt) {
+    lightbox = { image, alt };
+    dirty.Fire();
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox = null;
+    dirty.Fire();
+  }
+
+  function lightboxView() {
+    if (!lightbox) return null;
+    return ui.frame({
+      key: "notes-lightbox",
+      direction: "col",
+      w: "full",
+      h: "full",
+      pin: { top: 0, left: 0, right: 0, bottom: 0 },
+      pad: 18,
+      gap: 8,
+      fill: "#000000D9",
+      radius: 12,
+      raise: true,
+      focusable: true,
+      keys: ["Escape"],
+      onKey: closeLightbox,
+      role: "button",
+      label: "关闭图片预览",
+      onPress: closeLightbox,
+    }, [
+      ui.text(lightbox.alt || "图片预览", { key: "lightbox-title", size: 12, color: "#FFFFFFB3" }),
+      ui.col({ key: "lightbox-stage", w: "full", grow: 1, minH: 0, center: true, onPress: closeLightbox }, [
+        ui.image({ key: "lightbox-image", image: lightbox.image, w: "full", h: "full", fit: "contain" }),
+      ]),
+    ]);
+  }
+
+  function previewNodes(text, imageH, imageW) {
     const blocks = previewBlocks(text);
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
     }
-    const maxH = typeof imageH === "number" ? imageH : 140;
+    const maxH = typeof imageH === "number" ? imageH : 160;
+    const maxW = typeof imageW === "number" ? imageW : 620;
     return blocks.map((b, i) => {
       if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small" });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
-      const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
-      if (relative) {
-        let image = null;
-        try {
-          image = Images.LoadWorkspace(src.replace(/^\.\//, ""), { maxSize: 1400 });
-        } catch (err) {}
-        if (image) {
-          const box = imageBox(image, maxH) || { w: "full", h: maxH };
-          return ui.row({ key: `img-${i}`, w: "full" }, [
-            ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, preview: true, label: alt }),
-          ]);
-        }
-        return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
-      }
-      return ui.row({ key: `img-${i}`, w: "full" }, [
-        ui.image({ src, w: "full", h: maxH, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, preview: true, label: alt }),
+      let image = null;
+      try {
+        image = previewImageId(src);
+      } catch (err) {}
+      if (!image) return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
+      const box = imageBox(image, maxH, maxW) || { w: "full", h: maxH };
+      return ui.row({
+        key: `img-${i}`,
+        w: "full",
+        justify: "center",
+        role: "button",
+        label: `${alt}（点击查看大图）`,
+        cursor: "zoom-in",
+        onPress: () => openLightbox(image, alt),
+      }, [
+        ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, label: alt }),
       ]);
     });
   }
@@ -567,6 +616,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (activeSession) syncArchive(activeSession);
       preview = false;
       tab = "current";
+      lightbox = null;
     },
     render: (view, props) => {
       const session = (props.data && props.data.sessionId) || routed();
@@ -600,7 +650,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                   ]),
-                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 96)),
+                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 96, 520)),
                 ],
                 same ? "surface-2" : undefined
               );
@@ -630,7 +680,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ]);
 
         const allView = ui.col({ ...LIST, key: "notes-all-list" }, allList);
-        return ui.frame({ direction: "col", w: "full", h: "full" }, [
+        const dialogChildren = [
           ui.dialogHeader({
             title: "会话笔记",
             description: tab === "all" ? `${all.length} 个会话 · 只读总览` : "仅当前会话可见 · 输入即自动保存",
@@ -651,7 +701,10 @@ module.exports = plugin.defineWindow((ctx) => {
             ]),
             tab === "all" ? allView : currentView,
           ]),
-        ]);
+        ];
+        const overlay = lightboxView();
+        if (overlay) dialogChildren.push(overlay);
+        return ui.frame({ direction: "col", w: "full", h: "full" }, dialogChildren);
       });
     },
   });
