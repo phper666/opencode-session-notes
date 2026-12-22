@@ -4,7 +4,7 @@
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
-const PANE_H = 340;
+const PANE_H = 400;
 const MUTED = Object.freeze({ size: 12, color: "text-muted" });
 const ROW = Object.freeze({ gap: 8, align: "center" });
 const TOOL = Object.freeze({ size: 12, px: 8, py: 4, radius: 6, variant: "ghost" });
