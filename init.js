@@ -73,6 +73,15 @@ const CLIPBOARD_PNG_SCRIPT = [
   'var out = $(b64 + "\\n").dataUsingEncoding($.NSUTF8StringEncoding);',
   '$.NSFileHandle.fileHandleWithStandardOutput.writeData(out);',
 ].join("\n");
+const CLIPBOARD_PS_SCRIPT = [
+  "Add-Type -AssemblyName System.Windows.Forms",
+  "Add-Type -AssemblyName System.Drawing",
+  "$img = [System.Windows.Forms.Clipboard]::GetImage()",
+  'if ($null -eq $img) { [Console]::Error.WriteLine("clipboard has no image"); exit 1 }',
+  "$ms = New-Object System.IO.MemoryStream",
+  "$img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)",
+  "[Convert]::ToBase64String($ms.ToArray())",
+].join("\n");
 
 function formatTime(ms) {
   const n = num(ms);
@@ -93,6 +102,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
   const Images = ctx.GetService("Images");
+  const MOD_LABEL = App.Platform === "macos" ? "⌘" : "Ctrl";
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -278,12 +288,27 @@ module.exports = plugin.defineWindow((ctx) => {
     focusEditor();
   }
 
+  function clipboardCommand() {
+    if (App.Platform === "macos") {
+      return { program: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", CLIPBOARD_PNG_SCRIPT] };
+    }
+    if (App.Platform === "windows") {
+      return { program: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-STA", "-Command", CLIPBOARD_PS_SCRIPT] };
+    }
+    return null;
+  }
+
   async function readClipboardImage() {
+    const command = clipboardCommand();
+    if (!command) {
+      Toast.Info("不支持读取剪贴板", "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接");
+      return "";
+    }
     try {
       const out = await Process.RunAsync({
-        program: "/usr/bin/osascript",
-        args: ["-l", "JavaScript", "-e", CLIPBOARD_PNG_SCRIPT],
-        timeout: 10,
+        program: command.program,
+        args: command.args,
+        timeout: 15,
       });
       if (!out || !out.ok) {
         const detail = String((out && (out.error || out.stderr)) || "").trim();
@@ -337,7 +362,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   async function insertClipboardImage() {
-    if (App.Platform !== "macos") {
+    if (!clipboardCommand()) {
       Toast.Info("不支持读取剪贴板", "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接");
       return;
     }
@@ -355,14 +380,14 @@ module.exports = plugin.defineWindow((ctx) => {
 
   async function insertImage() {
     const options = [
-      { value: "clipboard", label: "剪贴板图片", description: "读取剪贴板截图并保存到工作区（macOS）" },
+      { value: "clipboard", label: "剪贴板图片", description: "读取剪贴板截图并保存到工作区（macOS / Windows）" },
       { value: "file", label: "工作区图片文件", description: "选择当前工作区的本地图片，按路径插入" },
       { value: "url", label: "图片链接", description: "https://... 或 data:image/..." },
     ];
-    const mac = App.Platform === "macos";
+    const canClipboard = App.Platform === "macos" || App.Platform === "windows";
     const choice = await Dialog.SelectAsync({
       title: "插入图片",
-      options: mac ? options : options.slice(1),
+      options: canClipboard ? options : options.slice(1),
     });
     if (!choice) return;
     if (choice === "clipboard") {
@@ -749,7 +774,7 @@ module.exports = plugin.defineWindow((ctx) => {
     return ui.frame({ direction: "col", w: "full", h: "full" }, [
       ui.dialogHeader({
         title: item.alt || "图片预览",
-        description: "⌘+右键点击位置放大 · ⌘+左键缩小 · 🔍 切换 200% · 双指滑动平移",
+        description: `${MOD_LABEL}+右键点击位置放大 · ${MOD_LABEL}+左键缩小 · 🔍 切换 200% · 双指滑动平移`,
         closeLabel: "关闭",
       }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
@@ -765,7 +790,7 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
-          ui.text("⌘+右键点击处放大 · ⌘+左键缩小 · 双指滑动平移", MUTED),
+          ui.text(`${MOD_LABEL}+右键点击处放大 · ${MOD_LABEL}+左键缩小 · 双指滑动平移`, MUTED),
         ]),
         ui.col({
           key: "viewer-stage",

@@ -23,11 +23,11 @@
 - 输入框胶囊按钮、`/note`、`⌘+Shift+M`（Windows/Linux 为 `Ctrl+Shift+M`）打开笔记弹框
 - 当前会话：一个自动保存的 Markdown 编辑器，带格式工具栏、图片插入和底部「预览 / 返回编辑」
 - 图片：工具栏「🖼」支持三种方式：
-  - **剪贴板图片**（仅 macOS）：读取剪贴板截图/图片，自动保存到当前工作区 `.opencode/notes-images/clipboard-*.png`，笔记里插入短相对路径（也可直接在编辑区粘贴截图触发同样流程，≤ 4MB）
+  - **剪贴板图片**（macOS / Windows）：macOS 走 `osascript` 读剪贴板，Windows 走 `powershell.exe` + `System.Windows.Forms.Clipboard` 读剪贴板；自动保存到当前工作区 `.opencode/notes-images/clipboard-*.png`，笔记里插入短相对路径（也可直接在编辑区粘贴截图触发同样流程，≤ 4MB；Linux 暂不支持）
   - **工作区图片文件**：选择当前工作区内的本地图片，按工作区相对路径插入
   - **图片链接**：`https://...` 或 `data:image/...`
-  - 预览：预览区按路径用 `ui.image` 真实渲染图片（居中等比缩略图，最大 620×160）；点击图片在应用内全屏弹框预览（`size: "fullscreen"`，默认单个全屏 ui.surface 按 `contain` 居中铺满；图片弹框顶部有操作说明：支持按钮（− / + / 🔍 放大镜切换 200%/100% / 适应）、⌘/Ctrl+右键点击处放大 ×1.5（锚定点击位置）、⌘/Ctrl+左键点击缩小 ÷1.5、放大后双指滑动/滚动平移；不再用滚轮/双指缩放（避免放大后想平移却误触缩放）；macOS 原生双指捏合是 Rune MagnifyEvent，当前 OpenCode 插件 API 未暴露 onMagnify，插件无法接收
-  - 权限：`process`（macOS 调 `osascript` 读剪贴板）+ `workspace-write`（把图片写入工作区）；Windows/Linux 不显示剪贴板图片选项
+  - 预览：预览区按路径用 `ui.image` 真实渲染图片（居中等比缩略图，最大 620×160）；点击图片在应用内全屏弹框预览（`size: "fullscreen"`，默认单个全屏 ui.surface 按 `contain` 居中铺满；图片弹框顶部有操作说明：支持按钮（− / + / 🔍 放大镜切换 200%/100% / 适应）、⌘（macOS）/ Ctrl（Windows/Linux）+右键点击处放大 ×1.5（锚定点击位置）、+左键点击缩小 ÷1.5、放大后双指滑动/滚动平移；不再用滚轮/双指缩放（避免放大后想平移却误触缩放）；macOS 原生双指捏合是 Rune MagnifyEvent，当前 OpenCode 插件 API 未暴露 onMagnify，插件无法接收
+  - 权限：`process`（macOS 调 `osascript`，Windows 调 `powershell.exe` 读剪贴板）+ `workspace-write`（把图片写入工作区）；Linux 不显示剪贴板图片选项
 - 全部会话：每个会话一篇笔记的只读总览，按更新时间排序；默认折叠为「摘要 + 最多 3 张缩略图 + 图片数」，点「展开 / 收起」查看全文，点会话标题跳转
 - 点击全部会话里的会话标题 tag → 关闭弹框并跳转/聚焦对应会话
 - 笔记按会话隔离，重启保留；首次进入全部会话会扫描并归档旧会话内容
