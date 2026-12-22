@@ -583,7 +583,7 @@ module.exports = plugin.defineWindow((ctx) => {
         nh = state.height;
       }
     } catch (err) {}
-    const fit = Math.min(1, 900 / nw, 520 / nh);
+    const fit = Math.min(2.5, 1600 / nw, 820 / nh);
     const scale = fit * item.zoom;
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
@@ -591,16 +591,37 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
         ui.row({ w: "full", gap: 6, align: "center" }, [
-          ui.button({ text: "−", help: "缩小", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
+          ui.button({ text: "−", help: "缩小（也可双指捏合/按住 ⌘ 滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
           ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
-          ui.button({ text: "+", help: "放大", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
+          ui.button({ text: "+", help: "放大（也可双指捏合/按住 ⌘ 滚轮）", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
+          ui.text("滚轮/双指捏合缩放", MUTED),
         ]),
-        ui.col({ key: "viewer-stage", w: "full", grow: 1, minH: 0, scrollY: true, scrollX: true, fill: "surface-2", radius: 8, border: "border-weak", borderWidth: 1 }, [
-          ui.row({ w: "full", minW: w + 16, justify: "center", pad: 8 }, [
-            ui.image({ key: "viewer-image", image, w, h, fit: "contain", radius: 6, label: item.alt || "图片" }),
-          ]),
+        ui.col({
+          key: "viewer-stage",
+          w: "full",
+          grow: 1,
+          minH: 0,
+          scrollY: true,
+          scrollX: true,
+          center: true,
+          pad: 8,
+          fill: "surface-2",
+          radius: 8,
+          border: "border-weak",
+          borderWidth: 1,
+          onScroll: (event) => {
+            if (!imageViewer) return;
+            const dy = Number(event && event.dy) || 0;
+            if (!dy) return;
+            const gesture = (event && (event.mod || event.ctrl || event.meta)) || (event && event.precise === false);
+            if (!gesture) return;
+            const step = event && event.precise === false ? 0.12 : 0.02;
+            setViewerZoom(imageViewer.zoom * Math.exp(-dy * step));
+          },
+        }, [
+          ui.image({ key: "viewer-image", image, w, h, fit: "contain", radius: 6, label: item.alt || "图片" }),
         ]),
       ]),
     ]);
