@@ -30,6 +30,23 @@ const TABS = Object.freeze([
 ]);
 const clean = (x) => (typeof x === "string" ? x : "");
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function base64(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const n = (a << 16) | (b << 8) | c;
+    out +=
+      B64[(n >> 18) & 63] +
+      B64[(n >> 12) & 63] +
+      (i + 1 < bytes.length ? B64[(n >> 6) & 63] : "=") +
+      (i + 2 < bytes.length ? B64[n & 63] : "=");
+  }
+  return out;
+}
 
 function formatTime(ms) {
   const n = num(ms);
@@ -46,6 +63,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Toast = ctx.GetService("Toast");
   const Dialog = ctx.GetService("Dialog");
   const Tabs = ctx.GetService("Tabs");
+  const Workspace = ctx.GetService("Workspace");
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -228,6 +246,60 @@ module.exports = plugin.defineWindow((ctx) => {
     focusEditor();
   }
 
+  async function insertImage() {
+    const choice = await Dialog.SelectAsync({
+      title: "插入图片",
+      options: [
+        { value: "file", label: "工作区图片文件", description: "从当前工作区选择本地图片（最大 4MB）" },
+        { value: "url", label: "图片链接", description: "https://... 或 data:image/..." },
+      ],
+    });
+    if (!choice) return;
+    let src = "";
+    let alt = "图片";
+    if (choice === "url") {
+      const url = await Dialog.PromptAsync({
+        title: "图片链接",
+        placeholder: "https://example.com/image.png",
+        confirmLabel: "插入",
+      });
+      if (!url || !url.trim()) return;
+      src = url.trim();
+    } else {
+      let paths = null;
+      try {
+        paths = await Workspace.PickFileAsync({
+          title: "选择图片",
+          multiple: false,
+          extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
+        });
+      } catch (err) {}
+      if (!paths || !paths.length) return;
+      const path = paths[0];
+      alt = String(path).split("/").pop() || "图片";
+      let bytes = null;
+      try {
+        bytes = await Workspace.ReadBytesAsync(path);
+      } catch (err) {}
+      if (!bytes) {
+        Toast.Error("读取图片失败", "只能选择当前工作区内的图片，或改用图片链接");
+        return;
+      }
+      if (bytes.length > 4 * 1024 * 1024) {
+        Toast.Error("图片太大", "单张图片最大 4MB");
+        return;
+      }
+      const m = /\.([a-z0-9]+)$/i.exec(path);
+      const ext = m ? m[1].toLowerCase() : "png";
+      const mime =
+        { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp" }[ext] ||
+        "image/png";
+      src = `data:${mime};base64,${base64(bytes)}`;
+    }
+    editor.Insert(`![${alt.replace(/[\[\]]/g, "")}](${src})`);
+    focusEditor();
+  }
+
   const TOOLS = [
     ["B", "加粗 **文本**", () => wrap("**", "**", "文本")],
     ["I", "斜体 *文本*", () => wrap("*", "*", "文本")],
@@ -237,6 +309,7 @@ module.exports = plugin.defineWindow((ctx) => {
     [">", "引用 > ", () => prefixLines("> ")],
     ["<>", "行内代码 `代码`", () => wrap("`", "`", "代码")],
     ["🔗", "链接 [文本](url)", () => wrap("[", "](https://)", "文本")],
+    ["🖼", "插入图片", insertImage],
   ];
   const toolButton = (text, help, onPress) => ui.button({ text, help, onPress, ...TOOL });
   const card = (key, children, fill) => ui.col({ ...CARD, key, fill }, children);
