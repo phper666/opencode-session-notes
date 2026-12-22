@@ -579,6 +579,20 @@ module.exports = plugin.defineWindow((ctx) => {
     setViewerZoom(imageViewer.zoom * Math.exp(delta / 100));
   }
 
+  function viewerPointerDown(event) {
+    if (!imageViewer || !event) return;
+    const mod = !!(event.mod || event.meta || event.ctrl);
+    if (!mod) return;
+    if (event.button === "right") setViewerZoom(imageViewer.zoom * 1.5);
+    else if (event.button === "left") setViewerZoom(imageViewer.zoom / 1.5);
+  }
+
+  function viewerLeftPress(event) {
+    if (!imageViewer || !event) return;
+    const mod = !!(event.mod || event.meta || event.ctrl);
+    if (mod) setViewerZoom(imageViewer.zoom / 1.5);
+  }
+
   function imageViewerNodes() {
     const item = imageViewer;
     if (!item) return ui.col({ pad: 16 }, [ui.text("图片预览已关闭", MUTED)]);
@@ -620,6 +634,7 @@ module.exports = plugin.defineWindow((ctx) => {
             radius: 6,
             label: item.alt || "图片",
             onScroll: zoomFromScroll,
+            onPointerDown: viewerPointerDown,
           }),
         ]
       : [
@@ -632,6 +647,7 @@ module.exports = plugin.defineWindow((ctx) => {
             w: "full",
             h: "full",
             onScroll: zoomFromScroll,
+            onPointerDown: viewerPointerDown,
           }),
         ];
     return ui.frame({ direction: "col", w: "full", h: "full" }, [
@@ -641,9 +657,15 @@ module.exports = plugin.defineWindow((ctx) => {
           ui.button({ text: "−", help: "缩小（也可滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
           ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
           ui.button({ text: "+", help: "放大（也可滚轮）", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
+          ui.button({
+            text: "🔍",
+            help: "放大镜：点击放大到 200%，再点还原 100%",
+            onPress: () => setViewerZoom(item.zoom < 2 ? 2 : 1),
+            ...TOOL,
+          }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
-          ui.text("滚轮/双指滑动缩放", MUTED),
+          ui.text("滚轮缩放 · ⌘+右键放大 / ⌘+左键缩小", MUTED),
         ]),
         ui.col({
           key: "viewer-stage",
@@ -659,6 +681,7 @@ module.exports = plugin.defineWindow((ctx) => {
           border: "border-weak",
           borderWidth: 1,
           onScroll: zoomFromScroll,
+          onPress: viewerLeftPress,
         }, stageChildren),
       ]),
     ]);
