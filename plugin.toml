@@ -1,6 +1,6 @@
 id = "notes"
 name = "Session Notes"
-version = "0.11.4"
+version = "0.11.5"
 contract = "1.22"
 entry = "init.js"
 capabilities = ["process", "workspace-write"]

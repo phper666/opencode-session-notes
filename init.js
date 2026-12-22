@@ -17,13 +17,13 @@ const PREVIEW = Object.freeze({
   h: PANE_H,
   scrollY: true,
   minH: 0,
-  p: 10,
-  pr: 8,
+  pad: 12,
+  pr: 10,
   border: "border-weak",
   borderWidth: 1,
   radius: 6,
   fill: "surface-2",
-  gap: 8,
+  gap: 10,
 });
 const TABS = Object.freeze([
   { id: "current", label: "当前会话" },
@@ -94,7 +94,6 @@ module.exports = plugin.defineWindow((ctx) => {
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
   const Images = ctx.GetService("Images");
-  const System = ctx.GetService("System");
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -106,6 +105,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let preview = false;
   let tab = "current";
   let migrated = false;
+  let imageViewer = null;
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -439,15 +439,15 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!preview) focusEditor();
   }
 
-  function openDialog(sessionId) {
+  function openDialog(sessionId, opts) {
     const session = sessionId || routed();
     if (!session) {
       Toast.Info("请先打开一个会话");
       return;
     }
     activeSession = session;
-    preview = false;
-    tab = "current";
+    preview = !!(opts && opts.preview);
+    tab = opts && opts.tab === "all" ? "all" : "current";
     let note = loadSession(session);
     if (!note.text) {
       const archived = archiveItems().find((x) => x && x.sessionId === session && x.text);
@@ -460,7 +460,7 @@ module.exports = plugin.defineWindow((ctx) => {
     loadEditor(note.text);
     dirty.Fire();
     Dialog.Open("notes", { sessionId: session });
-    focusEditor();
+    if (!preview) focusEditor();
   }
 
   migrateArchive();
@@ -534,55 +534,77 @@ module.exports = plugin.defineWindow((ctx) => {
     return null;
   }
 
-  function sessionDirectory() {
-    try {
-      const id = targetSession();
-      const session = id ? Sessions.Get(id) : null;
-      if (session && typeof session.directory === "string" && session.directory) return session.directory;
-      const current = Sessions.Routed();
-      return (current && typeof current.directory === "string" && current.directory) || "";
-    } catch (err) {
-      return "";
-    }
+  function openImageDialog(src, alt) {
+    imageViewer = {
+      src: String(src || "").trim(),
+      alt: alt || "图片",
+      zoom: 1,
+      returnSession: targetSession(),
+      returnPreview: preview,
+      returnTab: tab,
+    };
+    dirty.Fire();
+    Dialog.Open("notes-image", {});
   }
 
-  async function openPreviewImage(src, alt) {
-    const value = String(src || "").trim();
-    if (!value) return;
-    if (/^https?:\/\//i.test(value)) {
-      try {
-        System.OpenExternal(value);
-      } catch (err) {
-        Toast.Error("打开图片失败", String((err && err.message) || err));
-      }
-      return;
-    }
-    let rel = value;
-    const dataMatch = /^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/i.exec(value);
-    if (dataMatch) {
-      const type = dataMatch[1].toLowerCase();
-      const ext = type === "jpg" ? "jpeg" : type;
-      rel = await saveWorkspaceImage(fromBase64(dataMatch[2]), "image", ext);
-      if (!rel) return;
-    } else if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(value)) {
-      Toast.Error("无法打开图片", "只支持工作区图片、图片链接或 data URL");
-      return;
-    }
-    const dir = sessionDirectory();
-    if (!dir) {
-      Toast.Error("无法打开图片", "当前会话没有工作区目录");
-      return;
-    }
-    const sep = dir.includes("\\") ? "\\" : "/";
-    const abs = dir.replace(/[\\/]+$/, "") + sep + rel.replace(/^\.\//, "").replace(/^[\\/]+/, "");
-    let opened = false;
+  function returnToNotes() {
+    const view = imageViewer;
+    if (!view) return;
+    imageViewer = null;
+    const session = view.returnSession || routed();
+    if (session) openDialog(session, { preview: view.returnPreview, tab: view.returnTab });
+    else dirty.Fire();
+  }
+
+  function setViewerZoom(next) {
+    if (!imageViewer) return;
+    imageViewer = { ...imageViewer, zoom: Math.min(4, Math.max(0.25, Math.round(next * 100) / 100)) };
+    dirty.Fire();
+  }
+
+  function imageViewerNodes() {
+    const item = imageViewer;
+    if (!item) return ui.col({ pad: 16 }, [ui.text("图片预览已关闭", MUTED)]);
+    let image = null;
     try {
-      opened = System.OpenPath(abs);
-    } catch (err) {
-      Toast.Error("打开图片失败", String((err && err.message) || err));
-      return;
+      image = previewImageId(item.src);
+    } catch (err) {}
+    if (!image) {
+      return ui.frame({ direction: "col", w: "full", h: "full" }, [
+        ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
+        ui.col({ w: "full", px: 16, pb: 16 }, [ui.text("图片无法加载", MUTED)]),
+      ]);
     }
-    if (!opened) Toast.Error("打开图片失败", "请确认图片文件仍在工作区内");
+    let nw = 600;
+    let nh = 300;
+    try {
+      const state = Images.State(image);
+      if (state && state.width > 0 && state.height > 0) {
+        nw = state.width;
+        nh = state.height;
+      }
+    } catch (err) {}
+    const fit = Math.min(1, 560 / nw, 380 / nh);
+    const scale = fit * item.zoom;
+    const w = Math.max(1, Math.round(nw * scale));
+    const h = Math.max(1, Math.round(nh * scale));
+    return ui.frame({ direction: "col", w: "full", h: "full" }, [
+      ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
+      ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
+        ui.row({ w: "full", gap: 6, align: "center" }, [
+          ui.button({ text: "−", help: "缩小", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
+          ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
+          ui.button({ text: "+", help: "放大", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
+          ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
+          ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
+        ]),
+        ui.col({ key: "viewer-stage", w: "full", grow: 1, minH: 0, scrollY: true, scrollX: true, fill: "surface-2", radius: 8, border: "border-weak", borderWidth: 1 }, [
+          ui.row({ w: "full", minW: w + 16, justify: "center", pad: 8 }, [
+            ui.image({ key: "viewer-image", image, w, h, fit: "contain", radius: 6, label: item.alt || "图片" }),
+          ]),
+        ]),
+      ]),
+    ]);
   }
 
   function previewNodes(text, imageH, imageW) {
@@ -607,16 +629,36 @@ module.exports = plugin.defineWindow((ctx) => {
         w: "full",
         justify: "center",
         role: "button",
-        label: `${alt}（点击用系统查看器打开）`,
+        label: `${alt}（点击查看大图）`,
         cursor: "zoom-in",
-        onPress: () => {
-          void openPreviewImage(src, alt);
-        },
+        onPress: () => openImageDialog(src, alt),
       }, [
         ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, label: alt }),
       ]);
     });
   }
+
+  ctx.AddDialog({
+    id: "notes-image",
+    title: "图片预览",
+    size: "large",
+    layer: "standard",
+    radius: 12,
+    onDismiss: () => returnToNotes(),
+    render: (view) => {
+      const base = dirty.Version();
+      let status = "";
+      if (imageViewer) {
+        try {
+          const image = previewImageId(imageViewer.src);
+          const state = image ? Images.State(image) : null;
+          if (state) status = `${state.status}:${state.width || 0}x${state.height || 0}`;
+        } catch (err) {}
+      }
+      const version = `${base}:${imageViewer ? `${imageViewer.src}:${imageViewer.zoom}` : "none"}:${status}`;
+      return view.Memo("notes-image-viewer", version, () => imageViewerNodes());
+    },
+  });
 
   ctx.AddDialog({
     id: "notes",
