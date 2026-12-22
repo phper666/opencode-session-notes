@@ -105,6 +105,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let tab = "current";
   let migrated = false;
   let imageViewer = null;
+  const expandedAll = new Set();
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -186,10 +187,11 @@ module.exports = plugin.defineWindow((ctx) => {
     const old = prev.find((x) => x && x.sessionId === session);
     const title = sessionTitle(session, (old && old.sessionTitle) || "");
     const note = normalizeNote(notes.Get(session));
+    if (!note.text && !old) return;
+    const updated = note.updated || Date.now();
+    if (old && old.text === note.text && old.sessionTitle === title && old.updated === updated) return;
     const next = prev.filter((x) => x && x.sessionId !== session);
-    if (note.text) {
-      next.push({ sessionId: session, sessionTitle: title, text: note.text, updated: note.updated || Date.now() });
-    }
+    if (note.text) next.push({ sessionId: session, sessionTitle: title, text: note.text, updated });
     archive.Set({ items: next });
   }
 
@@ -497,10 +499,11 @@ module.exports = plugin.defineWindow((ctx) => {
     return blocks;
   }
 
-  function previewImageId(src) {
+  function previewImageId(src, maxSize) {
+    const opts = { maxSize: maxSize || 1400 };
     const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
-    if (relative) return Images.LoadWorkspace(src.replace(/^\.\//, ""), { maxSize: 1400 });
-    return Images.Load(src, { maxSize: 1400 });
+    if (relative) return Images.LoadWorkspace(src.replace(/^\.\//, ""), opts);
+    return Images.Load(src, opts);
   }
 
   function previewImageVersion(text) {
@@ -534,15 +537,20 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function openImageDialog(src, alt) {
+    const value = String(src || "").trim();
+    let image = null;
+    try {
+      image = previewImageId(value);
+    } catch (err) {}
     imageViewer = {
-      src: String(src || "").trim(),
+      src: value,
+      image,
       alt: alt || "图片",
       zoom: 1,
       returnSession: targetSession(),
       returnPreview: preview,
       returnTab: tab,
     };
-    dirty.Fire();
     Dialog.Open("notes-image", {});
   }
 
@@ -565,18 +573,22 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!imageViewer) return;
     const dy = Number(event && event.dy) || 0;
     if (!dy) return;
-    const wheel = event && event.precise === false;
+    const pinch = !!(event && (event.ctrl || event.meta || event.mod));
+    const wheel = !!event && event.precise === false;
     const step = wheel ? 0.12 : 0.02;
-    setViewerZoom(imageViewer.zoom * Math.exp((wheel ? -dy : dy) * step));
+    const sign = pinch || wheel ? -1 : 1;
+    setViewerZoom(imageViewer.zoom * Math.exp(sign * dy * step));
   }
 
   function imageViewerNodes() {
     const item = imageViewer;
     if (!item) return ui.col({ pad: 16 }, [ui.text("图片预览已关闭", MUTED)]);
-    let image = null;
-    try {
-      image = previewImageId(item.src);
-    } catch (err) {}
+    let image = item.image || null;
+    if (!image) {
+      try {
+        image = previewImageId(item.src);
+      } catch (err) {}
+    }
     if (!image) {
       return ui.frame({ direction: "col", w: "full", h: "full" }, [
         ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
@@ -599,12 +611,15 @@ module.exports = plugin.defineWindow((ctx) => {
     const fitted = item.zoom === 1;
     const stageChildren = fitted
       ? [
-          ui.image({ key: "viewer-image", image, w: "full", h: "full", grow: 1, fit: "contain", radius: 6, label: item.alt || "图片" }),
           ui.surface({
-            key: "viewer-wheel",
-            pin: { top: 0, left: 0, right: 0, bottom: 0 },
+            key: "viewer-image",
+            image,
             w: "full",
             h: "full",
+            grow: 1,
+            fit: "contain",
+            radius: 6,
+            label: item.alt || "图片",
             onScroll: zoomFromScroll,
           }),
         ]
@@ -681,6 +696,59 @@ module.exports = plugin.defineWindow((ctx) => {
     });
   }
 
+  function noteSummary(text) {
+    const raw = String(text || "")
+      .replace(/!\[[^\]]*\]\((?:<[^>]+>|[^)\s]+)\)/g, " ")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[#>*_`~-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return raw.length > 140 ? raw.slice(0, 140).trimEnd() + "…" : raw;
+  }
+
+  function toggleAll(sessionId) {
+    if (expandedAll.has(sessionId)) expandedAll.delete(sessionId);
+    else expandedAll.add(sessionId);
+    dirty.Fire();
+  }
+
+  function allThumbNodes(text) {
+    const images = previewBlocks(text).filter((b) => b.type === "image" && b.src);
+    if (!images.length) return null;
+    const thumbs = [];
+    images.slice(0, 3).forEach((img, i) => {
+      let id = null;
+      try {
+        id = previewImageId(img.src.trim(), 180);
+      } catch (err) {}
+      if (!id) return;
+      thumbs.push(
+        ui.col(
+          {
+            key: `thumb-${i}`,
+            w: 72,
+            h: 48,
+            border: "border-weak",
+            borderWidth: 1,
+            radius: 5,
+            clip: 5,
+            role: "button",
+            label: `${img.alt || "图片"}（点击查看大图）`,
+            cursor: "zoom-in",
+            onPress: () => openImageDialog(img.src.trim(), img.alt || "图片"),
+          },
+          [ui.image({ image: id, w: "full", h: "full", fit: "contain", radius: 4 })]
+        )
+      );
+    });
+    if (!thumbs.length) return null;
+    const rest = images.length - thumbs.length;
+    return ui.row({ w: "full", gap: 6, align: "center", wrap: true }, [
+      ...thumbs,
+      ui.text(`${images.length} 张图片${rest > 0 ? `（另有 ${rest} 张未显示）` : ""}`, MUTED),
+    ]);
+  }
+
   ctx.AddDialog({
     id: "notes-image",
     title: "图片预览",
@@ -691,10 +759,9 @@ module.exports = plugin.defineWindow((ctx) => {
     render: (view) => {
       const base = dirty.Version();
       let status = "";
-      if (imageViewer) {
+      if (imageViewer && imageViewer.image) {
         try {
-          const image = previewImageId(imageViewer.src);
-          const state = image ? Images.State(image) : null;
+          const state = Images.State(imageViewer.image);
           if (state) status = `${state.status}:${state.width || 0}x${state.height || 0}`;
         } catch (err) {}
       }
@@ -738,15 +805,30 @@ module.exports = plugin.defineWindow((ctx) => {
               const title = sessionTitle(item.sessionId, item.sessionTitle);
               const label = title.length > 28 ? `${title.slice(0, 27)}…` : title;
               const same = item.sessionId === session;
+              const expanded = expandedAll.has(item.sessionId);
+              const summary = noteSummary(item.text || "");
+              const thumbs = allThumbNodes(item.text || "");
+              const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted" })];
+              if (thumbs) collapsed.push(thumbs);
+              const body = expanded
+                ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420))
+                : ui.col({ w: "full", gap: 6 }, collapsed);
               return card(
                 `all-${item.sessionId}`,
                 [
-                  ui.row({ gap: 8, align: "center", wrap: true }, [
+                  ui.row({ w: "full", gap: 8, align: "center", wrap: true }, [
                     ui.pill({ text: label, icon: "notes:logo", help: "打开对应会话", onPress: () => openSession(item.sessionId) }),
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
+                    ui.row({ grow: 1 }, []),
+                    ui.button({
+                      text: expanded ? "收起" : "展开",
+                      help: expanded ? "收起全文" : "展开全文",
+                      onPress: () => toggleAll(item.sessionId),
+                      ...TOOL,
+                    }),
                   ]),
-                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 560)),
+                  body,
                 ],
                 same ? "surface-2" : undefined
               );
