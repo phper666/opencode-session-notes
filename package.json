@@ -1,0 +1,7 @@
+{
+  "name": "opencode-session-notes",
+  "private": true,
+  "scripts": {
+    "test": "bash -n scripts/install.sh && node --check init.js && node --test test/plugin.test.mjs"
+  }
+}
