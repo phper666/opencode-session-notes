@@ -94,6 +94,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
   const Images = ctx.GetService("Images");
+  const Popover = ctx.GetService("Popover");
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -105,7 +106,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let preview = false;
   let tab = "current";
   let migrated = false;
-  let lightbox = null;
+  let previewImage = null;
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -422,7 +423,7 @@ module.exports = plugin.defineWindow((ctx) => {
       discoverArchive();
       syncArchive(targetSession());
     }
-    lightbox = null;
+    closeImagePreview();
     tab = next === "all" ? "all" : "current";
     dirty.Fire();
     if (tab === "current" && !preview) focusEditor();
@@ -436,7 +437,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function togglePreview() {
     preview = !preview;
-    lightbox = null;
+    closeImagePreview();
     dirty.Fire();
     if (!preview) focusEditor();
   }
@@ -450,7 +451,7 @@ module.exports = plugin.defineWindow((ctx) => {
     activeSession = session;
     preview = false;
     tab = "current";
-    lightbox = null;
+    closeImagePreview();
     let note = loadSession(session);
     if (!note.text) {
       const archived = archiveItems().find((x) => x && x.sessionId === session && x.text);
@@ -537,40 +538,65 @@ module.exports = plugin.defineWindow((ctx) => {
     return null;
   }
 
-  function openLightbox(image, alt) {
-    lightbox = { image, alt };
+  function openImagePreview(image, alt, key) {
+    let width = 0;
+    let height = 0;
+    try {
+      const state = Images.State(image);
+      if (state && state.width > 0 && state.height > 0) {
+        width = state.width;
+        height = state.height;
+      }
+    } catch (err) {}
+    previewImage = { image, alt, key, width: width || 600, height: height || 300, zoom: 1 };
+    dirty.Fire();
+    try {
+      Popover.Open({
+        id: "image-preview",
+        anchorKey: key,
+        side: "bottom",
+        align: "center",
+        gap: 8,
+      });
+    } catch (err) {}
+  }
+
+  function closeImagePreview() {
+    const wasOpen = previewImage !== null;
+    previewImage = null;
+    try {
+      Popover.Close();
+    } catch (err) {}
+    if (wasOpen) dirty.Fire();
+  }
+
+  function setPreviewZoom(next) {
+    if (!previewImage) return;
+    previewImage = { ...previewImage, zoom: Math.min(4, Math.max(0.25, Math.round(next * 100) / 100)) };
     dirty.Fire();
   }
 
-  function closeLightbox() {
-    if (!lightbox) return;
-    lightbox = null;
-    dirty.Fire();
-  }
-
-  function lightboxView() {
-    if (!lightbox) return null;
-    return ui.frame({
-      key: "notes-lightbox",
-      direction: "col",
-      w: "full",
-      h: "full",
-      pin: { top: 0, left: 0, right: 0, bottom: 0 },
-      pad: 18,
-      gap: 8,
-      fill: "#000000D9",
-      radius: 12,
-      raise: true,
-      focusable: true,
-      keys: ["Escape"],
-      onKey: closeLightbox,
-      role: "button",
-      label: "关闭图片预览",
-      onPress: closeLightbox,
-    }, [
-      ui.text(lightbox.alt || "图片预览", { key: "lightbox-title", size: 12, color: "#FFFFFFB3" }),
-      ui.col({ key: "lightbox-stage", w: "full", grow: 1, minH: 0, center: true, onPress: closeLightbox }, [
-        ui.image({ key: "lightbox-image", image: lightbox.image, w: "full", h: "full", fit: "contain" }),
+  function imagePreviewPopover(view) {
+    dirty.Version();
+    const item = previewImage;
+    if (!item) return ui.col({ key: "zoom-empty", pad: 12 }, [ui.text("图片预览已关闭", MUTED)]);
+    const fit = Math.min(1, 600 / Math.max(1, item.width), 420 / Math.max(1, item.height));
+    const scale = fit * item.zoom;
+    const w = Math.max(1, Math.round(item.width * scale));
+    const h = Math.max(1, Math.round(item.height * scale));
+    return ui.col({ key: "zoom-panel", w: "full", gap: 8 }, [
+      ui.row({ key: "zoom-tools", w: "full", gap: 6, align: "center" }, [
+        ui.text(item.alt || "图片", { ...MUTED, grow: 1, shrink: true }),
+        ui.button({ text: "−", help: "缩小", onPress: () => setPreviewZoom(item.zoom / 1.25), ...TOOL }),
+        ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
+        ui.button({ text: "+", help: "放大", onPress: () => setPreviewZoom(item.zoom * 1.25), ...TOOL }),
+        ui.button({ text: "适应", help: "适应窗口", onPress: () => setPreviewZoom(1), ...TOOL }),
+        ui.button({ text: "关闭", help: "关闭图片预览", onPress: closeImagePreview, ...TOOL }),
+      ]),
+      ui.col({ key: "zoom-stage", w: "full", h: 420, scrollY: true, scrollX: true, fill: "surface-2", radius: 8, border: "border-weak", borderWidth: 1 }, [
+        ui.row({ w: "full", minW: w + 16, justify: "center", p: 8 }, [
+          ui.image({ key: "zoom-image", image: item.image, w, h, fit: "contain", radius: 6, label: item.alt || "图片" }),
+        ]),
       ]),
     ]);
   }
@@ -580,7 +606,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
     }
-    const maxH = typeof imageH === "number" ? imageH : 160;
+    const maxH = typeof imageH === "number" ? imageH : 240;
     const maxW = typeof imageW === "number" ? imageW : 620;
     return blocks.map((b, i) => {
       if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small" });
@@ -592,14 +618,15 @@ module.exports = plugin.defineWindow((ctx) => {
       } catch (err) {}
       if (!image) return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
       const box = imageBox(image, maxH, maxW) || { w: "full", h: maxH };
+      const key = `img-${i}`;
       return ui.row({
-        key: `img-${i}`,
+        key,
         w: "full",
         justify: "center",
         role: "button",
         label: `${alt}（点击查看大图）`,
         cursor: "zoom-in",
-        onPress: () => openLightbox(image, alt),
+        onPress: () => openImagePreview(image, alt, key),
       }, [
         ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, label: alt }),
       ]);
@@ -616,7 +643,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (activeSession) syncArchive(activeSession);
       preview = false;
       tab = "current";
-      lightbox = null;
+      closeImagePreview();
     },
     render: (view, props) => {
       const session = (props.data && props.data.sessionId) || routed();
@@ -650,7 +677,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                   ]),
-                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 96, 520)),
+                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 560)),
                 ],
                 same ? "surface-2" : undefined
               );
@@ -702,11 +729,16 @@ module.exports = plugin.defineWindow((ctx) => {
             tab === "all" ? allView : currentView,
           ]),
         ];
-        const overlay = lightboxView();
-        if (overlay) dialogChildren.push(overlay);
         return ui.frame({ direction: "col", w: "full", h: "full" }, dialogChildren);
       });
     },
+  });
+
+  ctx.AddPopover({
+    id: "image-preview",
+    title: "图片预览",
+    width: 680,
+    render: (view) => imagePreviewPopover(view),
   });
 
   ctx.AddComposerPill({
