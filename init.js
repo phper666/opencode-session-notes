@@ -563,34 +563,133 @@ module.exports = plugin.defineWindow((ctx) => {
     else dirty.Fire();
   }
 
-  function setViewerZoom(next) {
+  function viewerNaturalSize(image) {
+    let nw = 600;
+    let nh = 300;
+    try {
+      const state = Images.State(image);
+      if (state && state.width > 0 && state.height > 0) {
+        nw = state.width;
+        nh = state.height;
+      }
+    } catch (err) {}
+    return [nw, nh];
+  }
+
+  function clampViewerPan(item) {
+    const [nw, nh] = viewerNaturalSize(item.image);
+    const stageW = item.stageW || 1600;
+    const stageH = item.stageH || 860;
+    const fit = Math.min(stageW / nw, stageH / nh);
+    const w = nw * fit * item.zoom;
+    const h = nh * fit * item.zoom;
+    const maxX = Math.max(0, (w - stageW) / 2);
+    const maxY = Math.max(0, (h - stageH) / 2);
+    const panX = maxX > 0 ? Math.max(-maxX, Math.min(maxX, item.panX || 0)) : 0;
+    const panY = maxY > 0 ? Math.max(-maxY, Math.min(maxY, item.panY || 0)) : 0;
+    return { ...item, panX, panY };
+  }
+
+  function captureViewerStage(event) {
+    if (!imageViewer || !event) return;
+    if (Number.isFinite(event.width) && event.width > 0 && Number.isFinite(event.height) && event.height > 0) {
+      if (imageViewer.stageW !== event.width || imageViewer.stageH !== event.height) {
+        imageViewer = clampViewerPan({ ...imageViewer, stageW: event.width, stageH: event.height });
+      }
+    }
+  }
+
+  function zoomViewerAt(factor, event) {
     if (!imageViewer) return;
-    imageViewer = { ...imageViewer, zoom: Math.min(4, Math.max(0.25, Math.round(next * 1000) / 1000)) };
+    const item = imageViewer;
+    const [nw, nh] = viewerNaturalSize(item.image);
+    let stageW = item.stageW || 1600;
+    let stageH = item.stageH || 860;
+    let nx = 0.5;
+    let ny = 0.5;
+    let anchored = false;
+    if (event && Number.isFinite(event.width) && event.width > 0 && Number.isFinite(event.height) && event.height > 0) {
+      stageW = event.width;
+      stageH = event.height;
+      const fit0 = Math.min(stageW / nw, stageH / nh);
+      const w0 = nw * fit0 * item.zoom;
+      const h0 = nh * fit0 * item.zoom;
+      const left = (stageW - w0) / 2 + (item.panX || 0);
+      const top = (stageH - h0) / 2 + (item.panY || 0);
+      const px = Number(event.x);
+      const py = Number(event.y);
+      if (w0 > 0 && h0 > 0 && Number.isFinite(px) && Number.isFinite(py)) {
+        const ax = (px - left) / w0;
+        const ay = (py - top) / h0;
+        if (ax >= 0 && ax <= 1 && ay >= 0 && ay <= 1) {
+          nx = ax;
+          ny = ay;
+          anchored = true;
+        }
+      }
+    }
+    const fit = Math.min(stageW / nw, stageH / nh);
+    const w1 = nw * fit * item.zoom;
+    const h1 = nh * fit * item.zoom;
+    if (!anchored) {
+      // Keep the viewport centre fixed when no pointer anchor was given.
+      nx = Math.max(0, Math.min(1, 0.5 - (item.panX || 0) / Math.max(1, w1)));
+      ny = Math.max(0, Math.min(1, 0.5 - (item.panY || 0) / Math.max(1, h1)));
+    }
+    const nextZoom = Math.min(4, Math.max(0.5, Math.round(item.zoom * factor * 1000) / 1000));
+    const w2 = nw * fit * nextZoom;
+    const h2 = nh * fit * nextZoom;
+    const next = {
+      ...item,
+      zoom: nextZoom,
+      stageW,
+      stageH,
+      panX: (item.panX || 0) + (nx - 0.5) * (w1 - w2),
+      panY: (item.panY || 0) + (ny - 0.5) * (h1 - h2),
+    };
+    if (nextZoom === 1) {
+      next.panX = 0;
+      next.panY = 0;
+    }
+    imageViewer = clampViewerPan(next);
     dirty.Fire();
   }
 
-  function zoomFromScroll(event) {
+  function setViewerZoom(next) {
     if (!imageViewer) return;
+    zoomViewerAt(next / imageViewer.zoom, null);
+  }
+
+  function viewerPanScroll(event) {
+    if (!imageViewer || imageViewer.zoom <= 1) return;
+    const item = imageViewer;
+    const dx = Number(event && event.dx) || 0;
     const dy = Number(event && event.dy) || 0;
-    if (!dy) return;
-    // Rune WheelEvent: positive dy moves content down (wheel up / scroll up), matching
-    // Rune's own image_zoom factor exp(-browserDeltaY / 100) = exp(dy / 100).
-    const delta = Math.max(-30, Math.min(30, dy));
-    setViewerZoom(imageViewer.zoom * Math.exp(delta / 100));
+    if (!dx && !dy) return;
+    const next = { ...item };
+    if (event && Number.isFinite(event.width) && event.width > 0 && Number.isFinite(event.height) && event.height > 0) {
+      next.stageW = event.width;
+      next.stageH = event.height;
+    }
+    next.panX = (next.panX || 0) + dx;
+    next.panY = (next.panY || 0) + dy;
+    imageViewer = clampViewerPan(next);
+    dirty.Fire();
   }
 
   function viewerPointerDown(event) {
     if (!imageViewer || !event) return;
+    captureViewerStage(event);
     const mod = !!(event.mod || event.meta || event.ctrl);
     if (!mod) return;
-    if (event.button === "right") setViewerZoom(imageViewer.zoom * 1.5);
-    else if (event.button === "left") setViewerZoom(imageViewer.zoom / 1.5);
+    if (event.button === "right") zoomViewerAt(1.5, event);
   }
 
   function viewerLeftPress(event) {
     if (!imageViewer || !event) return;
+    captureViewerStage(event);
     const mod = !!(event.mod || event.meta || event.ctrl);
-    if (mod) setViewerZoom(imageViewer.zoom / 1.5);
+    if (mod) zoomViewerAt(1 / 1.5, null);
   }
 
   function imageViewerNodes() {
@@ -608,20 +707,16 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.col({ w: "full", px: 16, pb: 16 }, [ui.text("图片无法加载", MUTED)]),
       ]);
     }
-    let nw = 600;
-    let nh = 300;
-    try {
-      const state = Images.State(image);
-      if (state && state.width > 0 && state.height > 0) {
-        nw = state.width;
-        nh = state.height;
-      }
-    } catch (err) {}
-    const fit = Math.min(2.5, 1600 / nw, 820 / nh);
+    const [nw, nh] = viewerNaturalSize(image);
+    const stageW = item.stageW || 1600;
+    const stageH = item.stageH || 860;
+    const fit = Math.min(stageW / nw, stageH / nh);
     const scale = fit * item.zoom;
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
     const fitted = item.zoom === 1;
+    const boxLeft = Math.round((stageW - w) / 2 + (item.panX || 0));
+    const boxTop = Math.round((stageH - h) / 2 + (item.panY || 0));
     const stageChildren = fitted
       ? [
           ui.surface({
@@ -633,12 +728,12 @@ module.exports = plugin.defineWindow((ctx) => {
             fit: "contain",
             radius: 6,
             label: item.alt || "图片",
-            onScroll: zoomFromScroll,
             onPointerDown: viewerPointerDown,
+            onPointerMove: captureViewerStage,
           }),
         ]
       : [
-          ui.col({ key: "viewer-image-box", w, h, border: "border-weak", borderWidth: 1, radius: 8, clip: 8 }, [
+          ui.col({ key: "viewer-image-box", pin: { left: boxLeft, top: boxTop }, w, h, border: "border-weak", borderWidth: 1, radius: 8, clip: 8 }, [
             ui.image({ key: "viewer-image", image, w: "full", h: "full", fit: "contain", radius: 6, label: item.alt || "图片" }),
           ]),
           ui.surface({
@@ -646,21 +741,22 @@ module.exports = plugin.defineWindow((ctx) => {
             pin: { top: 0, left: 0, right: 0, bottom: 0 },
             w: "full",
             h: "full",
-            onScroll: zoomFromScroll,
+            onScroll: viewerPanScroll,
             onPointerDown: viewerPointerDown,
+            onPointerMove: captureViewerStage,
           }),
         ];
     return ui.frame({ direction: "col", w: "full", h: "full" }, [
       ui.dialogHeader({
         title: item.alt || "图片预览",
-        description: "滚轮 / 双指滑动缩放 · ⌘+右键放大 / ⌘+左键缩小 · 🔍 切换 200%",
+        description: "⌘+右键点击位置放大 · ⌘+左键缩小 · 🔍 切换 200% · 双指滑动平移",
         closeLabel: "关闭",
       }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
         ui.row({ w: "full", gap: 6, align: "center" }, [
-          ui.button({ text: "−", help: "缩小（也可滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
+          ui.button({ text: "−", help: "缩小", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
           ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
-          ui.button({ text: "+", help: "放大（也可滚轮）", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
+          ui.button({ text: "+", help: "放大", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
           ui.button({
             text: "🔍",
             help: "放大镜：点击放大到 200%，再点还原 100%",
@@ -669,22 +765,18 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
-          ui.text("双指滑动/滚轮缩放 · ⌘+右键放大 · ⌘+左键缩小", MUTED),
+          ui.text("⌘+右键点击处放大 · ⌘+左键缩小 · 双指滑动平移", MUTED),
         ]),
         ui.col({
           key: "viewer-stage",
           w: "full",
           grow: 1,
           minH: 0,
-          scrollY: true,
-          scrollX: true,
-          center: true,
-          pad: 8,
+          clip: true,
           fill: "surface-2",
           radius: 8,
           border: "border-weak",
           borderWidth: 1,
-          onScroll: zoomFromScroll,
           onPress: viewerLeftPress,
         }, stageChildren),
       ]),
