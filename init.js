@@ -422,6 +422,11 @@ module.exports = plugin.defineWindow((ctx) => {
                   w: "full",
                   h: PANE_H,
                   placeholder: "记下待追问的问题…  输入即自动保存",
+                  onPaste: (e) => {
+                    if (e && e.hasImage) {
+                      Toast.Info("暂不支持直接粘贴截图", "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接");
+                    }
+                  },
                 }),
               ]),
           ui.row(ROW, [ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }), ui.text(hint, MUTED)]),
