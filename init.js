@@ -573,11 +573,10 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!imageViewer) return;
     const dy = Number(event && event.dy) || 0;
     if (!dy) return;
-    const pinch = !!(event && (event.ctrl || event.meta || event.mod));
-    const wheel = !!event && event.precise === false;
-    const step = wheel ? 0.12 : 0.02;
-    const sign = pinch || wheel ? -1 : 1;
-    setViewerZoom(imageViewer.zoom * Math.exp(sign * dy * step));
+    // Rune WheelEvent: positive dy moves content down (wheel up / scroll up), matching
+    // Rune's own image_zoom factor exp(-browserDeltaY / 100) = exp(dy / 100).
+    const delta = Math.max(-30, Math.min(30, dy));
+    setViewerZoom(imageViewer.zoom * Math.exp(delta / 100));
   }
 
   function imageViewerNodes() {
@@ -639,12 +638,12 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
         ui.row({ w: "full", gap: 6, align: "center" }, [
-          ui.button({ text: "−", help: "缩小（也可双指捏合/按住 ⌘ 滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
+          ui.button({ text: "−", help: "缩小（也可滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
           ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
-          ui.button({ text: "+", help: "放大（也可双指捏合/按住 ⌘ 滚轮）", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
+          ui.button({ text: "+", help: "放大（也可滚轮）", onPress: () => setViewerZoom(item.zoom * 1.25), ...TOOL }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
-          ui.text("滚轮/触控板缩放", MUTED),
+          ui.text("滚轮/双指滑动缩放", MUTED),
         ]),
         ui.col({
           key: "viewer-stage",
