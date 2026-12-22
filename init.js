@@ -17,13 +17,12 @@ const PREVIEW = Object.freeze({
   h: PANE_H,
   scrollY: true,
   minH: 0,
-  pad: 12,
-  pr: 10,
+  pad: 8,
   border: "border-weak",
   borderWidth: 1,
   radius: 6,
   fill: "surface-2",
-  gap: 10,
+  gap: 6,
 });
 const TABS = Object.freeze([
   { id: "current", label: "当前会话" },
@@ -584,7 +583,7 @@ module.exports = plugin.defineWindow((ctx) => {
         nh = state.height;
       }
     } catch (err) {}
-    const fit = Math.min(1, 560 / nw, 380 / nh);
+    const fit = Math.min(1, 900 / nw, 520 / nh);
     const scale = fit * item.zoom;
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
@@ -641,7 +640,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddDialog({
     id: "notes-image",
     title: "图片预览",
-    size: "large",
+    size: "fullscreen",
     layer: "standard",
     radius: 12,
     onDismiss: () => returnToNotes(),
