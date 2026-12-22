@@ -565,8 +565,9 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!imageViewer) return;
     const dy = Number(event && event.dy) || 0;
     if (!dy) return;
-    const step = event && event.precise === false ? 0.12 : 0.02;
-    setViewerZoom(imageViewer.zoom * Math.exp(-dy * step));
+    const wheel = event && event.precise === false;
+    const step = wheel ? 0.12 : 0.02;
+    setViewerZoom(imageViewer.zoom * Math.exp((wheel ? -dy : dy) * step));
   }
 
   function imageViewerNodes() {
@@ -595,6 +596,30 @@ module.exports = plugin.defineWindow((ctx) => {
     const scale = fit * item.zoom;
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
+    const fitted = item.zoom === 1;
+    const stageChildren = fitted
+      ? [
+          ui.image({ key: "viewer-image", image, w: "full", h: "full", grow: 1, fit: "contain", radius: 6, label: item.alt || "图片" }),
+          ui.surface({
+            key: "viewer-wheel",
+            pin: { top: 0, left: 0, right: 0, bottom: 0 },
+            w: "full",
+            h: "full",
+            onScroll: zoomFromScroll,
+          }),
+        ]
+      : [
+          ui.col({ key: "viewer-image-box", w, h, border: "border-weak", borderWidth: 1, radius: 8, clip: 8 }, [
+            ui.image({ key: "viewer-image", image, w: "full", h: "full", fit: "contain", radius: 6, label: item.alt || "图片" }),
+          ]),
+          ui.surface({
+            key: "viewer-wheel",
+            pin: { top: 0, left: 0, right: 0, bottom: 0 },
+            w: "full",
+            h: "full",
+            onScroll: zoomFromScroll,
+          }),
+        ];
     return ui.frame({ direction: "col", w: "full", h: "full" }, [
       ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
@@ -620,18 +645,7 @@ module.exports = plugin.defineWindow((ctx) => {
           border: "border-weak",
           borderWidth: 1,
           onScroll: zoomFromScroll,
-        }, [
-          ui.col({ key: "viewer-image-box", w, h, border: "border-weak", borderWidth: 1, radius: 8, clip: 8 }, [
-            ui.image({ key: "viewer-image", image, w: "full", h: "full", fit: "contain", radius: 6, label: item.alt || "图片" }),
-          ]),
-          ui.surface({
-            key: "viewer-wheel",
-            pin: { top: 0, left: 0, right: 0, bottom: 0 },
-            w: "full",
-            h: "full",
-            onScroll: zoomFromScroll,
-          }),
-        ]),
+        }, stageChildren),
       ]),
     ]);
   }
