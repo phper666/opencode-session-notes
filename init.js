@@ -17,13 +17,13 @@ const PREVIEW = Object.freeze({
   h: PANE_H,
   scrollY: true,
   minH: 0,
-  gap: 4,
   p: 10,
   pr: 8,
   border: "border-weak",
   borderWidth: 1,
   radius: 6,
   fill: "surface-2",
+  gap: 8,
 });
 const TABS = Object.freeze([
   { id: "current", label: "当前会话" },
@@ -513,16 +513,30 @@ module.exports = plugin.defineWindow((ctx) => {
       .join(",");
   }
 
+  function imageBox(image, maxH) {
+    try {
+      const state = Images.State(image);
+      if (state && state.status === "loaded" && state.width > 0 && state.height > 0) {
+        const scale = Math.min(1, 520 / state.width, maxH / state.height);
+        return {
+          w: Math.max(1, Math.round(state.width * scale)),
+          h: Math.max(1, Math.round(state.height * scale)),
+        };
+      }
+    } catch (err) {}
+    return null;
+  }
+
   function previewNodes(text, imageH) {
     const blocks = previewBlocks(text);
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
     }
+    const maxH = typeof imageH === "number" ? imageH : 140;
     return blocks.map((b, i) => {
       if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small" });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
-      const h = typeof imageH === "number" ? imageH : 220;
       const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
       if (relative) {
         let image = null;
@@ -530,11 +544,16 @@ module.exports = plugin.defineWindow((ctx) => {
           image = Images.LoadWorkspace(src.replace(/^\.\//, ""), { maxSize: 1400 });
         } catch (err) {}
         if (image) {
-          return ui.image({ key: `img-${i}`, image, w: "full", h, fit: "contain", radius: 6, preview: true, label: alt });
+          const box = imageBox(image, maxH) || { w: "full", h: maxH };
+          return ui.row({ key: `img-${i}`, w: "full" }, [
+            ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, preview: true, label: alt }),
+          ]);
         }
         return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
       }
-      return ui.image({ key: `img-${i}`, src, w: "full", h, fit: "contain", radius: 6, preview: true, label: alt });
+      return ui.row({ key: `img-${i}`, w: "full" }, [
+        ui.image({ src, w: "full", h: maxH, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, preview: true, label: alt }),
+      ]);
     });
   }
 
@@ -581,7 +600,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                   ]),
-                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 140)),
+                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 96)),
                 ],
                 same ? "surface-2" : undefined
               );
