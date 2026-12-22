@@ -51,8 +51,9 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 
 - **当前会话**：单栏 Markdown 编辑器，当前会话只有一篇笔记，输入即自动保存
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接、插入图片
-- 图片支持：点击工具栏「🖼」选择「图片链接」或「工作区图片文件」；工作区文件会转成 data URL 写入 Markdown（单张 ≤ 4MB）
-- 限制：OpenCode API 暂不支持直接读取剪贴板图片字节，无法粘贴截图；请保存到工作区后选择文件，或改用图片链接
+- 图片支持：点击工具栏「🖼」选择「剪贴板图片」（仅 macOS）、「工作区图片文件」或「图片链接」；工作区文件/剪贴板图片会转成 data URL 写入 Markdown（单张 ≤ 4MB）
+- 「剪贴板图片」会在 `plugin.toml` 申请 `process` 权限，通过 `/usr/bin/osascript` 读取 macOS 剪贴板；首次升级需在 Settings → Extensions → Plugins 重新批准权限
+- 限制：OpenCode API 不直接提供剪贴板图片字节（`onPaste` 只给 `hasImage`），所以编辑器里直接粘贴截图仍会提示改用工具栏「🖼」；Windows/Linux 不显示剪贴板图片选项
 - 底部「预览 / 返回编辑」切换渲染视图
 - 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览，每个会话显示一篇笔记与更新时间，点击会话标题 tag 可直接跳到该会话
 - 笔记按会话隔离；旧版的多条笔记/草稿会在升级后自动合并为一篇

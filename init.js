@@ -31,6 +31,25 @@ const TABS = Object.freeze([
 const clean = (x) => (typeof x === "string" ? x : "");
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const CLIPBOARD_PNG_SCRIPT = [
+  'ObjC.import("AppKit");',
+  'function has(x) { return !!x && !(x.isNil && x.isNil()); }',
+  'var pb = $.NSPasteboard.generalPasteboard;',
+  'var data = pb.dataForType("public.png");',
+  'if (!has(data)) {',
+  '  data = null;',
+  '  var raw = pb.dataForType("public.tiff");',
+  '  if (!has(raw)) raw = pb.dataForType("public.jpeg");',
+  '  if (has(raw)) {',
+  '    var rep = $.NSBitmapImageRep.imageRepWithData(raw);',
+  '    if (has(rep)) data = rep.representationUsingTypeProperties($.NSPNGFileType, $({}));',
+  '  }',
+  '}',
+  'if (!has(data)) throw new Error("clipboard has no image");',
+  'var b64 = ObjC.unwrap(data.base64EncodedStringWithOptions(0));',
+  'if (!b64) throw new Error("clipboard has no image");',
+  'console.log(b64);',
+].join("\n");
 
 function base64(bytes) {
   let out = "";
@@ -64,6 +83,8 @@ module.exports = plugin.defineWindow((ctx) => {
   const Dialog = ctx.GetService("Dialog");
   const Tabs = ctx.GetService("Tabs");
   const Workspace = ctx.GetService("Workspace");
+  const App = ctx.GetService("App");
+  const Process = ctx.GetService("Process");
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -246,18 +267,52 @@ module.exports = plugin.defineWindow((ctx) => {
     focusEditor();
   }
 
+  async function readClipboardImage() {
+    try {
+      const out = await Process.RunAsync({
+        program: "/usr/bin/osascript",
+        args: ["-l", "JavaScript", "-e", CLIPBOARD_PNG_SCRIPT],
+        timeout: 10,
+      });
+      if (!out || !out.ok) {
+        const detail = String((out && (out.error || out.stderr)) || "").trim();
+        Toast.Error("读取剪贴板失败", detail.includes("clipboard has no image") ? "剪贴板里没有图片，先截图或复制图片再试" : detail || "先截图或复制图片再试");
+        return "";
+      }
+      const b64 = String(out.stdout || "").replace(/\s+/g, "");
+      if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error("剪贴板图片解析失败");
+      const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+      if (Math.floor((b64.length * 3) / 4) - padding > 4 * 1024 * 1024) {
+        Toast.Error("图片太大", "单张图片最大 4MB");
+        return "";
+      }
+      return b64;
+    } catch (err) {
+      Toast.Error("读取剪贴板图片失败", String((err && err.message) || err));
+      return "";
+    }
+  }
+
   async function insertImage() {
+    const options = [
+      { value: "clipboard", label: "剪贴板图片", description: "读取当前剪贴板里的截图或图片（macOS）" },
+      { value: "file", label: "工作区图片文件", description: "从当前工作区选择本地图片（最大 4MB）" },
+      { value: "url", label: "图片链接", description: "https://... 或 data:image/..." },
+    ];
+    const mac = App.Platform === "macos";
     const choice = await Dialog.SelectAsync({
       title: "插入图片",
-      options: [
-        { value: "file", label: "工作区图片文件", description: "从当前工作区选择本地图片（最大 4MB）" },
-        { value: "url", label: "图片链接", description: "https://... 或 data:image/..." },
-      ],
+      options: mac ? options : options.slice(1),
     });
     if (!choice) return;
     let src = "";
     let alt = "图片";
-    if (choice === "url") {
+    if (choice === "clipboard") {
+      const b64 = await readClipboardImage();
+      if (!b64) return;
+      src = `data:image/png;base64,${b64}`;
+      alt = "剪贴板图片";
+    } else if (choice === "url") {
       const url = await Dialog.PromptAsync({
         title: "图片链接",
         placeholder: "https://example.com/image.png",
@@ -424,7 +479,12 @@ module.exports = plugin.defineWindow((ctx) => {
                   placeholder: "记下待追问的问题…  输入即自动保存",
                   onPaste: (e) => {
                     if (e && e.hasImage) {
-                      Toast.Info("暂不支持直接粘贴截图", "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接");
+                      Toast.Info(
+                        "不支持直接粘贴截图",
+                        App.Platform === "macos"
+                          ? "点工具栏「🖼」→「剪贴板图片」插入当前截图，或选工作区文件/图片链接"
+                          : "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接"
+                      );
                     }
                   },
                 }),
