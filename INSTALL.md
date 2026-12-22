@@ -1,10 +1,11 @@
 # 安装教程
 
-> 适用于 OpenCode Desktop V2（GUI 插件 API，`contract = "1.22"`）。
+> **仅适用于 OpenCode Desktop V2**（GUI 插件 API，`contract = "1.22"`，已在 v2.6.4 验证）。
+> 不支持 OpenCode CLI / TUI、OpenCode V1 或其他编辑器。
 
 ## 前置条件
 
-- 已安装 OpenCode Desktop（当前验证版本 v2.6.4）
+- 已安装 OpenCode Desktop V2（当前验证版本 v2.6.4；CLI / TUI 不可用）
 - 已安装 Git
 - 有仓库访问权限：本仓库为 **私有**，需要先被邀请为 collaborator；或把仓库改为 Public
 

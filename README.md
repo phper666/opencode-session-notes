@@ -2,6 +2,8 @@
 
 在 OpenCode Desktop 里随手记会话笔记：每个会话一个自动保存的 Markdown 输入框，跨会话回看，点一下跳回原会话。
 
+> **支持范围：仅 OpenCode Desktop V2（GUI 插件 API，contract 1.22，已在 v2.6.4 验证）。不支持 OpenCode CLI / TUI、OpenCode V1 或其他编辑器。**
+
 ## 解决的痛点
 
 - **聊久了容易忘**：输入框上方点「笔记」或按 `⌘+Shift+M`（Windows/Linux 为 `Ctrl+Shift+M`），随手记下待追问的问题；输入即自动保存，关掉或重启都不丢。
@@ -25,6 +27,8 @@
 - 笔记按会话隔离，重启保留；首次进入全部会话会扫描并归档旧会话内容
 
 ## 安装
+
+**仅支持 OpenCode Desktop V2**（GUI 插件 API，`contract = "1.22"`；不支持 CLI / TUI / V1）。
 
 把仓库放到 `~/.config/opencode/plugins/session-notes`，在 OpenCode Desktop 里打开
 **Settings → Extensions → Plugins → Session Notes** 启用。
