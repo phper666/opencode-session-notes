@@ -1,10 +1,10 @@
-// Session-scoped notes for OpenCode Desktop: current-session editor + all-sessions archive.
-// Entries: composer pill, /note command (mod+shift+m).
-// Session store keeps each session's draft/notes; global archive mirrors them for browsing.
+// Session-scoped notes for OpenCode Desktop: one auto-saved Markdown note per session,
+// plus a read-only all-sessions archive. Entries: composer pill, /note (mod+shift+m).
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
+const PANE_H = 340;
 const MUTED = Object.freeze({ size: 12, color: "text-muted" });
 const ROW = Object.freeze({ gap: 8, align: "center" });
 const TOOL = Object.freeze({ size: 12, px: 8, py: 4, radius: 6, variant: "ghost" });
@@ -13,7 +13,7 @@ const LIST = Object.freeze({ w: "full", scrollY: true, grow: 1, minH: 0, gap: 8,
 const PREVIEW = Object.freeze({
   key: "notes-preview",
   w: "full",
-  h: 300,
+  h: PANE_H,
   scrollY: true,
   minH: 0,
   gap: 4,
@@ -24,13 +24,21 @@ const PREVIEW = Object.freeze({
   radius: 6,
   fill: "surface-2",
 });
-const PANE_H = 300;
 const TABS = Object.freeze([
   { id: "current", label: "当前会话" },
   { id: "all", label: "全部会话" },
 ]);
 const clean = (x) => (typeof x === "string" ? x : "");
-const num = (x) => (typeof x === "number" ? x : 0);
+const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+
+function formatTime(ms) {
+  const n = num(ms);
+  if (!n) return "";
+  const d = new Date(n);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
 module.exports = plugin.defineWindow((ctx) => {
   const Sessions = ctx.GetService("Sessions");
@@ -38,40 +46,82 @@ module.exports = plugin.defineWindow((ctx) => {
   const Toast = ctx.GetService("Toast");
   const Dialog = ctx.GetService("Dialog");
   const Tabs = ctx.GetService("Tabs");
-  const App = ctx.GetService("App");
-  const SUBMIT_KEY = App && App.Platform === "macos" ? "⌘+Enter" : "Ctrl+Enter";
 
-  const notes = Store.SessionValue("notes", { items: [], draft: "" });
+  const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
   const editor = ctx.CreateEditor("");
-  // Structural updates and text redraws; the field keeps a stable key so focus survives typing.
   const dirty = ctx.CreateSignal();
 
-  let seq = 0;
-  let editingId = null;
   let activeSession = "";
   let loading = false;
   let preview = false;
   let tab = "current";
   let migrated = false;
 
-  const get = (session) => {
-    const v = notes.Get(session);
-    return {
-      items: v && Array.isArray(v.items) ? v.items : [],
-      draft: v && typeof v.draft === "string" ? v.draft : "",
-    };
-  };
-  const put = (session, v) => notes.Set(session, v);
   const routed = () => {
     const s = Sessions.Routed();
     return s ? s.id : "";
   };
   const targetSession = () => activeSession || routed();
+  const put = (session, note) => notes.Set(session, note);
   const archiveItems = () => {
-    const v = archive.Get();
-    return v && Array.isArray(v.items) ? v.items : [];
+    const raw = archive.Get();
+    return raw && Array.isArray(raw.items) ? raw.items : [];
   };
+
+  const isNewNote = (raw) => raw && typeof raw.text === "string" && typeof raw.updated === "number";
+
+  // Migrate the old per-session `{ items, draft }` shape into one document.
+  function normalizeNote(raw) {
+    if (isNewNote(raw)) return { text: raw.text, updated: num(raw.updated) };
+    const parts = [];
+    let updated = 0;
+    if (raw && Array.isArray(raw.items)) {
+      for (const n of raw.items) {
+        if (!n) continue;
+        const t = clean(n.text);
+        if (t) parts.push(t);
+        updated = Math.max(updated, num(n.created));
+      }
+    }
+    const draft = clean(raw && raw.draft);
+    if (draft) parts.push(draft);
+    const text = parts.join("\n\n");
+    return { text, updated: text ? updated || Date.now() : 0 };
+  }
+
+  function loadSession(session) {
+    const raw = notes.Get(session);
+    const note = normalizeNote(raw);
+    if (!isNewNote(raw)) put(session, note);
+    return note;
+  }
+
+  // Migrate the old archive `{ items: [{ id, sessionId, sessionTitle, text, created, draft? }] }`
+  // shape into one entry per session.
+  function migrateArchive() {
+    const items = archiveItems();
+    if (!items.length || items.every((x) => x && typeof x.text === "string" && typeof x.updated === "number")) return;
+    const bySession = new Map();
+    for (const it of items) {
+      if (!it) continue;
+      const sid = clean(it.sessionId);
+      let rec = bySession.get(sid);
+      if (!rec) {
+        rec = { sessionId: sid, sessionTitle: clean(it.sessionTitle), parts: [], updated: 0 };
+        bySession.set(sid, rec);
+      }
+      if (!rec.sessionTitle) rec.sessionTitle = clean(it.sessionTitle);
+      if (typeof it.text === "string" && it.text) rec.parts.push(it.text);
+      rec.updated = Math.max(rec.updated, num(it.created), num(it.updated));
+    }
+    const next = [];
+    for (const rec of bySession.values()) {
+      const text = rec.parts.join("\n\n");
+      if (text) next.push({ sessionId: rec.sessionId, sessionTitle: rec.sessionTitle, text, updated: rec.updated || Date.now() });
+    }
+    archive.Set({ items: next });
+  }
 
   function sessionTitle(id, fallback) {
     let title = "";
@@ -82,45 +132,20 @@ module.exports = plugin.defineWindow((ctx) => {
     return title || fallback || "未命名会话";
   }
 
-  function entriesFor(session, v, title, draftTime) {
-    const out = [];
-    for (const n of v.items) {
-      if (n && typeof n.id === "string") {
-        out.push({ id: n.id, sessionId: session, sessionTitle: title, text: clean(n.text), created: num(n.created) });
-      }
-    }
-    if (v.draft) {
-      out.push({ id: "__draft__", sessionId: session, sessionTitle: title, text: v.draft, created: draftTime, draft: true });
-    }
-    return out;
-  }
-
   function syncArchive(session) {
     if (!session) return;
     const prev = archiveItems();
-    const mine = prev.filter((x) => x && x.sessionId === session);
-    const title = sessionTitle(session, (mine[0] || {}).sessionTitle || "");
-    const prevDraft = mine.find((x) => x && x.draft);
+    const old = prev.find((x) => x && x.sessionId === session);
+    const title = sessionTitle(session, (old && old.sessionTitle) || "");
+    const note = normalizeNote(notes.Get(session));
     const next = prev.filter((x) => x && x.sessionId !== session);
-    next.push(...entriesFor(session, get(session), title, prevDraft ? num(prevDraft.created) : Date.now()));
+    if (note.text) {
+      next.push({ sessionId: session, sessionTitle: title, text: note.text, updated: note.updated || Date.now() });
+    }
     archive.Set({ items: next });
   }
 
-  function hydrateSession(session) {
-    if (!session) return;
-    const v = get(session);
-    const entries = archiveItems().filter((x) => x && x.sessionId === session);
-    if (!entries.length) return;
-    const archived = entries
-      .filter((x) => !x.draft && typeof x.id === "string")
-      .map((x) => ({ id: x.id, text: clean(x.text), created: num(x.created) }));
-    const draftEntry = entries.find((x) => x && x.draft && typeof x.text === "string");
-    const items = v.items.length ? v.items : archived;
-    const draft = v.draft || (draftEntry ? draftEntry.text : "");
-    if (items !== v.items || draft !== v.draft) put(session, { items, draft });
-  }
-
-  // One-time import of legacy per-session notes/drafts into the archive.
+  // One-time import of legacy per-session notes into the archive.
   function discoverArchive() {
     if (migrated) return;
     migrated = true;
@@ -142,37 +167,22 @@ module.exports = plugin.defineWindow((ctx) => {
       } catch (err) {
         continue;
       }
-      const v = {
-        items: raw && Array.isArray(raw.items) ? raw.items : [],
-        draft: raw && typeof raw.draft === "string" ? raw.draft : "",
-      };
-      if (!v.items.length && !v.draft) continue;
+      const note = normalizeNote(raw);
+      if (!note.text) continue;
       const title = (typeof s.title === "string" && s.title.trim()) || sessionTitle(s.id, "");
-      next.push(...entriesFor(s.id, v, title, num(s.updated) || num(s.created)));
+      next.push({
+        sessionId: s.id,
+        sessionTitle: title,
+        text: note.text,
+        updated: note.updated || num(s.updated) || num(s.created) || Date.now(),
+      });
       known.add(s.id);
       changed = true;
     }
     if (changed) archive.Set({ items: next });
   }
 
-  const allNotes = () => archiveItems().filter((x) => x && typeof x.text === "string").sort((a, b) => num(b.created) - num(a.created));
-
-  function switchTab(next, session) {
-    if (session) activeSession = session;
-    if (next === "all") {
-      discoverArchive();
-      syncArchive(targetSession());
-    }
-    tab = next === "all" ? "all" : "current";
-    dirty.Fire();
-    if (tab === "current" && !preview) focusEditor();
-  }
-
-  function openSession(sessionId) {
-    if (!sessionId) return;
-    Dialog.Close();
-    if (!Tabs.Open({ sessionId, focus: true })) Toast.Info("无法打开该会话");
-  }
+  const allNotes = () => archiveItems().filter((x) => x && typeof x.text === "string" && x.text).sort((a, b) => num(b.updated) - num(a.updated));
 
   function focusEditor() {
     task.defer(() => editor.Focus());
@@ -184,47 +194,15 @@ module.exports = plugin.defineWindow((ctx) => {
     loading = false;
   }
 
-  function saveDraft(session, text) {
-    if (!session) return;
-    const v = get(session);
-    if (editingId) {
-      v.items = v.items.map((n) => (n && n.id === editingId ? { ...n, text } : n));
-    } else {
-      v.draft = text;
-    }
-    put(session, v);
-  }
-
   editor.Changed.Connect((text) => {
     if (loading) return;
-    saveDraft(targetSession(), text);
-    dirty.Fire();
-  });
-
-  editor.Submitted.Connect(() => {
     const session = targetSession();
-    const text = String(editor.Text() || "").trim();
-    if (!session || !text) return;
-    const updated = !!editingId;
-    if (updated) {
-      saveDraft(session, text);
-      editingId = null;
-      loadEditor(get(session).draft);
-    } else {
-      const v = get(session);
-      v.items.push({ id: `${Date.now()}-${seq++}`, text, created: Date.now() });
-      v.draft = "";
-      put(session, v);
-      loadEditor("");
-    }
-    syncArchive(session);
+    if (session) put(session, { text, updated: Date.now() });
     dirty.Fire();
-    Toast.Success(updated ? "已更新" : "已记下");
-    focusEditor();
   });
 
-  // Formatting helpers use the active UTF-16 selection; Editor.Insert records undo
-  // and fires Changed, which saves the draft and posts the updated text.
+  // Formatting helpers operate on the active UTF-16 selection; Editor.Insert
+  // replaces it, records undo, and fires Changed (which auto-saves).
   const selection = () => {
     const text = String(editor.Text() || "");
     const sel = editor.SelectionUtf16();
@@ -263,35 +241,21 @@ module.exports = plugin.defineWindow((ctx) => {
   const toolButton = (text, help, onPress) => ui.button({ text, help, onPress, ...TOOL });
   const card = (key, children, fill) => ui.col({ ...CARD, key, fill }, children);
 
-  function removeNote(session, id) {
-    const v = get(session);
-    const wasEditing = editingId === id;
-    v.items = v.items.filter((n) => !n || n.id !== id);
-    if (wasEditing) editingId = null;
-    put(session, v);
-    syncArchive(session);
-    if (wasEditing) loadEditor(v.draft);
+  function switchTab(next, session) {
+    if (session) activeSession = session;
+    if (next === "all") {
+      discoverArchive();
+      syncArchive(targetSession());
+    }
+    tab = next === "all" ? "all" : "current";
     dirty.Fire();
-    if (wasEditing) focusEditor();
+    if (tab === "current" && !preview) focusEditor();
   }
 
-  function editNote(session, n) {
-    activeSession = session;
-    editingId = n.id;
-    preview = false;
-    loadEditor(n.text || "");
-    dirty.Fire();
-    focusEditor();
-  }
-
-  function backToDraft(session) {
-    activeSession = session;
-    editingId = null;
-    preview = false;
-    syncArchive(session);
-    loadEditor(get(session).draft);
-    dirty.Fire();
-    focusEditor();
+  function openSession(sessionId) {
+    if (!sessionId) return;
+    Dialog.Close();
+    if (!Tabs.Open({ sessionId, focus: true })) Toast.Info("无法打开该会话");
   }
 
   function togglePreview() {
@@ -307,16 +271,24 @@ module.exports = plugin.defineWindow((ctx) => {
       return;
     }
     activeSession = session;
-    editingId = null;
     preview = false;
     tab = "current";
-    hydrateSession(session);
+    let note = loadSession(session);
+    if (!note.text) {
+      const archived = archiveItems().find((x) => x && x.sessionId === session && x.text);
+      if (archived) {
+        note = { text: archived.text, updated: num(archived.updated) };
+        put(session, note);
+      }
+    }
     syncArchive(session);
-    loadEditor(get(session).draft);
+    loadEditor(note.text);
     dirty.Fire();
     Dialog.Open("notes", { sessionId: session });
     focusEditor();
   }
+
+  migrateArchive();
 
   ctx.AddDialog({
     id: "notes",
@@ -326,16 +298,14 @@ module.exports = plugin.defineWindow((ctx) => {
     radius: 12,
     onDismiss: () => {
       if (activeSession) syncArchive(activeSession);
-      editingId = null;
       preview = false;
       tab = "current";
     },
     render: (view, props) => {
       const session = (props.data && props.data.sessionId) || routed();
-      const v = get(session);
+      const note = normalizeNote(notes.Get(session));
       const all = allNotes();
-      const allSessions = new Set(all.map((x) => x && x.sessionId).filter(Boolean)).size;
-      const version = `${dirty.Version()}:${session}:${editingId || ""}:${preview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}`;
+      const version = `${dirty.Version()}:${session}:${preview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}`;
       return view.Memo(`notes-dialog-${session}`, version, () => {
         if (!session) {
           return ui.frame({ direction: "col", w: "full", h: "full" }, [
@@ -344,35 +314,17 @@ module.exports = plugin.defineWindow((ctx) => {
           ]);
         }
 
-        const notesList = v.items.length
-          ? v.items.map((n) =>
-              card(
-                n.id,
-                [
-                  ui.row(ROW, [
-                    ui.text(new Date(n.created).toLocaleString(), MUTED),
-                    ui.button({ text: "编辑", onPress: () => editNote(session, n) }),
-                    ui.button({ text: "删除", onPress: () => removeNote(session, n.id) }),
-                  ]),
-                  ui.markdown({ source: n.text || "", size: "small" }),
-                ],
-                editingId === n.id ? "surface-2" : undefined
-              )
-            )
-          : [ui.text(`还没有笔记。输入即自动保存，${SUBMIT_KEY} 记为一条。`, MUTED)];
-
         const allList = all.length
           ? all.map((item) => {
               const title = sessionTitle(item.sessionId, item.sessionTitle);
               const label = title.length > 28 ? `${title.slice(0, 27)}…` : title;
               const same = item.sessionId === session;
               return card(
-                `all-${item.sessionId}-${item.id}`,
+                `all-${item.sessionId}`,
                 [
                   ui.row({ gap: 8, align: "center", wrap: true }, [
                     ui.pill({ text: label, icon: "notes:logo", help: "打开对应会话", onPress: () => openSession(item.sessionId) }),
-                    item.draft ? ui.pill({ text: "草稿" }) : ui.text(""),
-                    ui.text(new Date(num(item.created)).toLocaleString(), MUTED),
+                    ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                   ]),
                   ui.markdown({ source: item.text || "", size: "small" }),
@@ -383,12 +335,7 @@ module.exports = plugin.defineWindow((ctx) => {
           : [ui.text("还没有任何会话的笔记。回到「当前会话」写一条吧。", MUTED)];
 
         const previewText = String(editor.Text() || "") || "*（空）*";
-        const hint = preview
-          ? "预览模式 · 点「返回编辑」继续写"
-          : editingId
-            ? `编辑笔记中 · 自动保存 · ${SUBMIT_KEY} 完成`
-            : `输入即自动保存 · ${SUBMIT_KEY} 记为一条`;
-
+        const hint = preview ? "预览模式 · 点「返回编辑」继续写" : "输入即自动保存 · 点「预览」查看渲染效果";
         const currentView = ui.col({ w: "full", grow: 1, minH: 0, gap: 8 }, [
           preview ? ui.text("") : ui.row({ gap: 6, wrap: true }, TOOLS.map(([t, h, fn]) => toolButton(t, h, fn))),
           preview
@@ -401,28 +348,17 @@ module.exports = plugin.defineWindow((ctx) => {
                   mono: true,
                   w: "full",
                   h: PANE_H,
-                  placeholder: editingId
-                    ? `正在编辑这条笔记（自动保存）…  ${SUBMIT_KEY} 完成`
-                    : `记下待追问的问题…  输入即自动保存，${SUBMIT_KEY} 记为一条`,
+                  placeholder: "记下待追问的问题…  输入即自动保存",
                 }),
               ]),
-          ui.row(ROW, [
-            ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }),
-            editingId ? ui.button({ text: "返回草稿", onPress: () => backToDraft(session) }) : ui.text(""),
-            ui.text(hint, MUTED),
-          ]),
-          ui.col(LIST, notesList),
+          ui.row(ROW, [ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }), ui.text(hint, MUTED)]),
         ]);
 
         const allView = ui.col({ ...LIST, key: "notes-all-list" }, allList);
-        const allCount = all.length;
         return ui.frame({ direction: "col", w: "full", h: "full" }, [
           ui.dialogHeader({
             title: "会话笔记",
-            description:
-              tab === "all"
-                ? `${allCount} 条 · ${allSessions} 个会话 · 只读总览`
-                : `${v.items.length} 条 · 仅当前会话可见 · 输入即自动保存`,
+            description: tab === "all" ? `${all.length} 个会话 · 只读总览` : "仅当前会话可见 · 输入即自动保存",
             closeLabel: "关闭",
           }),
           ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
@@ -434,9 +370,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 onChange: (e) => switchTab(e && e.value, session),
               }),
               ui.text(
-                tab === "all"
-                  ? `${allCount} 条笔记 · ${allSessions} 个会话 · 点会话标题跳转`
-                  : `${v.items.length} 条笔记 · 仅当前会话`,
+                tab === "all" ? `${all.length} 个会话 · 点会话标题跳转` : `${note.text ? "已保存" : "暂无笔记"} · 自动保存`,
                 MUTED
               ),
             ]),
@@ -449,10 +383,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddComposerPill({
     id: "open",
-    show: (props) => {
-      const n = get(props.sessionId).items.length;
-      return { icon: "notes:logo", label: n ? `笔记 ${n}` : "笔记", title: "打开会话笔记" };
-    },
+    show: () => ({ icon: "notes:logo", label: "笔记", title: "打开会话笔记" }),
     run: (props) => openDialog(props && props.sessionId),
   });
 
