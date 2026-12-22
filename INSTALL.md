@@ -52,7 +52,7 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 - **当前会话**：单栏 Markdown 编辑器，当前会话只有一篇笔记，输入即自动保存
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接、插入图片
 - 图片支持：点击工具栏「🖼」选择「剪贴板图片」（仅 macOS）、「工作区图片文件」或「图片链接」；剪贴板图片/截图会自动保存到当前工作区 `.opencode/notes-images/`，Markdown 只写入短路径；也可直接在编辑区粘贴截图触发保存（macOS，单张 ≤ 4MB）
-- 预览区用 `ui.image` 按路径真实渲染图片（离等比缩略图最大 620×240，OpenCode 的 `ui.markdown` 不渲染图片），旧笔记中的 `data:image/...` 也兼容；点击图片在应用内全屏弹框预览（默认全屏 surface contain 居中铺满；支持按钮（− / + / 🔍 放大镜 / 适应）、鼠标滚轮/双指滑动缩放、⌘+右键放大/⌘+左键缩小；macOS 原生捏合是 Rune MagnifyEvent，OpenCode 插件 API 暂无 onMagnify，第三方插件无法接收真捏合）
+- 预览区用 `ui.image` 按路径真实渲染图片（离等比缩略图最大 620×240，OpenCode 的 `ui.markdown` 不渲染图片），旧笔记中的 `data:image/...` 也兼容；点击图片在应用内全屏弹框预览（默认全屏 surface contain 居中铺满；图片弹框顶部显示操作提示；支持按钮（− / + / 🔍 放大镜 / 适应）、鼠标滚轮/双指滑动缩放、⌘+右键放大/⌘+左键缩小；macOS 原生捏合是 Rune MagnifyEvent，OpenCode 插件 API 暂无 onMagnify，第三方插件无法接收真捏合）
 - 权限：`plugin.toml` 申请 `process`（`/usr/bin/osascript` 读取 macOS 剪贴板）和 `workspace-write`（写图片到工作区）；首次升级需在 Settings → Extensions → Plugins 重新批准
 - 限制：Windows/Linux 不显示剪贴板图片选项；工作区图片只能选择当前工作区内的文件；图片文件名不自动清理
 - 底部「预览 / 返回编辑」切换渲染视图

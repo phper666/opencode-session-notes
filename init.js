@@ -651,7 +651,11 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
         ];
     return ui.frame({ direction: "col", w: "full", h: "full" }, [
-      ui.dialogHeader({ title: item.alt || "图片预览", closeLabel: "关闭" }),
+      ui.dialogHeader({
+        title: item.alt || "图片预览",
+        description: "滚轮 / 双指滑动缩放 · ⌘+右键放大 / ⌘+左键缩小 · 🔍 切换 200%",
+        closeLabel: "关闭",
+      }),
       ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
         ui.row({ w: "full", gap: 6, align: "center" }, [
           ui.button({ text: "−", help: "缩小（也可滚轮）", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
@@ -665,7 +669,7 @@ module.exports = plugin.defineWindow((ctx) => {
           }),
           ui.button({ text: "适应", help: "适应窗口", onPress: () => setViewerZoom(1), ...TOOL }),
           ui.button({ text: "关闭", help: "关闭图片预览", onPress: returnToNotes, ...TOOL }),
-          ui.text("滚轮缩放 · ⌘+右键放大 / ⌘+左键缩小", MUTED),
+          ui.text("双指滑动/滚轮缩放 · ⌘+右键放大 · ⌘+左键缩小", MUTED),
         ]),
         ui.col({
           key: "viewer-stage",
