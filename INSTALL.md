@@ -48,11 +48,11 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 
 ## 使用方式
 
-- **当前会话**：单栏 Markdown 编辑器，输入即自动保存；`⌘+Enter`（Windows/Linux：`Ctrl+Enter`）记为一条笔记
+- **当前会话**：单栏 Markdown 编辑器，当前会话只有一篇笔记，输入即自动保存
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接
 - 底部「预览 / 返回编辑」切换渲染视图
-- 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览，草稿带「草稿」标签，点击会话标题 tag 可直接跳到该会话
-- 已保存笔记和草稿都按会话隔离；全部会话总览会同时显示草稿（带「草稿」标签）
+- 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览，每个会话显示一篇笔记与更新时间，点击会话标题 tag 可直接跳到该会话
+- 笔记按会话隔离；旧版的多条笔记/草稿会在升级后自动合并为一篇
 
 ## 更新
 
@@ -66,8 +66,8 @@ git -C ~/.config/opencode/plugins/session-notes pull --ff-only
 
 - `plugin.toml` 不申请任何特权 `capabilities`（不使用 embeds / network / process 等）
 - 存储仅使用 OpenCode 本地插件 store：
-  - `notes`（session 级）：当前会话的草稿和笔记
-  - `allNotes`（global 级）：已保存笔记与草稿的跨会话归档，用于「全部会话」总览
+  - `notes`（session 级）：当前会话的一篇笔记 `{ text, updated }`
+  - `allNotes`（global 级）：每个会话一篇的跨会话归档，用于「全部会话」总览
 
 ## 常见问题
 
