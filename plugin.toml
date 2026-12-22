@@ -1,6 +1,6 @@
 id = "notes"
 name = "Session Notes"
-version = "0.10.0"
+version = "0.10.1"
 contract = "1.22"
 entry = "init.js"
 capabilities = ["process"]

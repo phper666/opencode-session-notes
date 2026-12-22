@@ -33,6 +33,7 @@ const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const CLIPBOARD_PNG_SCRIPT = [
   'ObjC.import("AppKit");',
+  'ObjC.import("Foundation");',
   'function has(x) { return !!x && !(x.isNil && x.isNil()); }',
   'var pb = $.NSPasteboard.generalPasteboard;',
   'var data = pb.dataForType("public.png");',
@@ -48,7 +49,8 @@ const CLIPBOARD_PNG_SCRIPT = [
   'if (!has(data)) throw new Error("clipboard has no image");',
   'var b64 = ObjC.unwrap(data.base64EncodedStringWithOptions(0));',
   'if (!b64) throw new Error("clipboard has no image");',
-  'console.log(b64);',
+  'var out = $(b64 + "\\n").dataUsingEncoding($.NSUTF8StringEncoding);',
+  '$.NSFileHandle.fileHandleWithStandardOutput.writeData(out);',
 ].join("\n");
 
 function base64(bytes) {
