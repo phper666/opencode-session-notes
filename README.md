@@ -23,10 +23,11 @@
 - 输入框胶囊按钮、`/note`、`⌘+Shift+M`（Windows/Linux 为 `Ctrl+Shift+M`）打开笔记弹框
 - 当前会话：一个自动保存的 Markdown 编辑器，带格式工具栏、图片插入和底部「预览 / 返回编辑」
 - 图片：工具栏「🖼」支持三种方式：
-  - **剪贴板图片**（仅 macOS）：通过 `process` 权限调用系统 `osascript` 读取剪贴板截图/图片，转成 PNG data URL 写入（≤ 4MB）
-  - **工作区图片文件**：从当前工作区选择本地图片（≤ 4MB）
+  - **剪贴板图片**（仅 macOS）：读取剪贴板截图/图片，自动保存到当前工作区 `.opencode/notes-images/clipboard-*.png`，笔记里插入短相对路径（也可直接在编辑区粘贴截图触发同样流程，≤ 4MB）
+  - **工作区图片文件**：选择当前工作区内的本地图片，按工作区相对路径插入
   - **图片链接**：`https://...` 或 `data:image/...`
-  - 限制：OpenCode 插件 API 不提供剪贴板图片字节（`onPaste` 只给 `hasImage` 布尔值，`ImageId` 不透明），所以直接粘贴截图时仍会提示改用工具栏「🖼」；macOS 之外平台不显示「剪贴板图片」选项
+  - 预览：预览区按路径用 `ui.image` 真实渲染图片（OpenCode 的 `ui.markdown` 本身不渲染图片）；旧笔记里的 `data:image/...` 也兼容
+  - 权限：`process`（macOS 调 `osascript` 读剪贴板）+ `workspace-write`（把图片写入工作区）；Windows/Linux 不显示剪贴板图片选项
 - 全部会话：每个会话一篇笔记的只读总览，按更新时间排序
 - 点击全部会话里的会话标题 tag → 关闭弹框并跳转/聚焦对应会话
 - 笔记按会话隔离，重启保留；首次进入全部会话会扫描并归档旧会话内容
@@ -51,3 +52,4 @@
 
 - `notes`（session 级）：`{ text, updated }`，当前会话的一篇笔记
 - `allNotes`（global 级）：每个会话一篇的跨会话归档，供「全部会话」总览使用
+- 图片文件：当前工作区 `.opencode/notes-images/`（笔记正文只保存相对路径；删除笔记不会自动删除图片文件）

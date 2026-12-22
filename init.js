@@ -5,6 +5,7 @@ const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
 const PANE_H = 400;
+const IMAGE_DIR = ".opencode/notes-images";
 const MUTED = Object.freeze({ size: 12, color: "text-muted" });
 const ROW = Object.freeze({ gap: 8, align: "center" });
 const TOOL = Object.freeze({ size: 12, px: 8, py: 4, radius: 6, variant: "ghost" });
@@ -31,6 +32,27 @@ const TABS = Object.freeze([
 const clean = (x) => (typeof x === "string" ? x : "");
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const B64_LOOKUP = (() => {
+  const table = new Uint8Array(256);
+  for (let i = 0; i < B64.length; i++) table[B64.charCodeAt(i)] = i;
+  return table;
+})();
+function fromBase64(value) {
+  const s = String(value || "").replace(/[^A-Za-z0-9+/=]/g, "");
+  const pad = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  const out = new Uint8Array(Math.max(0, (s.length * 3) / 4 - pad));
+  let p = 0;
+  for (let i = 0; i < s.length; i += 4) {
+    const a = B64_LOOKUP[s.charCodeAt(i)];
+    const b = B64_LOOKUP[s.charCodeAt(i + 1)];
+    const c = s.charCodeAt(i + 2) === 61 ? 0 : B64_LOOKUP[s.charCodeAt(i + 2)];
+    const d = s.charCodeAt(i + 3) === 61 ? 0 : B64_LOOKUP[s.charCodeAt(i + 3)];
+    out[p++] = (a << 2) | (b >> 4);
+    if (p < out.length) out[p++] = ((b & 15) << 4) | (c >> 2);
+    if (p < out.length) out[p++] = ((c & 3) << 6) | d;
+  }
+  return out;
+}
 const CLIPBOARD_PNG_SCRIPT = [
   'ObjC.import("AppKit");',
   'ObjC.import("Foundation");',
@@ -53,22 +75,6 @@ const CLIPBOARD_PNG_SCRIPT = [
   '$.NSFileHandle.fileHandleWithStandardOutput.writeData(out);',
 ].join("\n");
 
-function base64(bytes) {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    const n = (a << 16) | (b << 8) | c;
-    out +=
-      B64[(n >> 18) & 63] +
-      B64[(n >> 12) & 63] +
-      (i + 1 < bytes.length ? B64[(n >> 6) & 63] : "=") +
-      (i + 2 < bytes.length ? B64[n & 63] : "=");
-  }
-  return out;
-}
-
 function formatTime(ms) {
   const n = num(ms);
   if (!n) return "";
@@ -87,6 +93,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Workspace = ctx.GetService("Workspace");
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
+  const Images = ctx.GetService("Images");
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
   const archive = Store.Value("allNotes", { items: [] });
@@ -295,10 +302,59 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  async function saveWorkspaceImage(bytes, kind) {
+    const name = `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.png`;
+    const rel = `${IMAGE_DIR}/${name}`;
+    let result = null;
+    try {
+      result = await Workspace.WriteFileAsync(rel, bytes, { createDirs: true });
+    } catch (err) {
+      Toast.Error("保存图片失败", String((err && err.message) || err));
+      return "";
+    }
+    if (!result || !result.ok) {
+      Toast.Error("保存图片失败", (result && result.error) || "无法写入工作区");
+      return "";
+    }
+    return rel;
+  }
+
+  function insertMarkdownBlock(block) {
+    const [text, a, b] = selection();
+    const before = a > 0 && text[a - 1] !== "\n" ? "\n" : "";
+    const after = b < text.length && text[b] !== "\n" ? "\n" : "";
+    editor.Insert(before + block + after);
+    editor.SetSelectionUtf16(a + before.length + block.length, a + before.length + block.length);
+    focusEditor();
+  }
+
+  function insertImageMarkdown(alt, src) {
+    const safeAlt = String(alt || "图片").replace(/[\[\]]/g, "");
+    const target = /\s/.test(src) && !/^</.test(src) ? `<${src}>` : src;
+    insertMarkdownBlock(`![${safeAlt}](${target})`);
+  }
+
+  async function insertClipboardImage() {
+    if (App.Platform !== "macos") {
+      Toast.Info("不支持读取剪贴板", "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接");
+      return;
+    }
+    const b64 = await readClipboardImage();
+    if (!b64) return;
+    const bytes = fromBase64(b64);
+    if (!bytes.length) {
+      Toast.Error("读取剪贴板图片失败", "剪贴板图片数据为空");
+      return;
+    }
+    const rel = await saveWorkspaceImage(bytes, "clipboard");
+    if (!rel) return;
+    insertImageMarkdown("剪贴板图片", rel);
+  }
+
   async function insertImage() {
     const options = [
-      { value: "clipboard", label: "剪贴板图片", description: "读取当前剪贴板里的截图或图片（macOS）" },
-      { value: "file", label: "工作区图片文件", description: "从当前工作区选择本地图片（最大 4MB）" },
+      { value: "clipboard", label: "剪贴板图片", description: "读取剪贴板截图并保存到工作区（macOS）" },
+      { value: "file", label: "工作区图片文件", description: "选择当前工作区的本地图片，按路径插入" },
       { value: "url", label: "图片链接", description: "https://... 或 data:image/..." },
     ];
     const mac = App.Platform === "macos";
@@ -307,54 +363,42 @@ module.exports = plugin.defineWindow((ctx) => {
       options: mac ? options : options.slice(1),
     });
     if (!choice) return;
-    let src = "";
-    let alt = "图片";
     if (choice === "clipboard") {
-      const b64 = await readClipboardImage();
-      if (!b64) return;
-      src = `data:image/png;base64,${b64}`;
-      alt = "剪贴板图片";
-    } else if (choice === "url") {
+      await insertClipboardImage();
+      return;
+    }
+    if (choice === "url") {
       const url = await Dialog.PromptAsync({
         title: "图片链接",
         placeholder: "https://example.com/image.png",
         confirmLabel: "插入",
       });
       if (!url || !url.trim()) return;
-      src = url.trim();
-    } else {
-      let paths = null;
-      try {
-        paths = await Workspace.PickFileAsync({
-          title: "选择图片",
-          multiple: false,
-          extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
-        });
-      } catch (err) {}
-      if (!paths || !paths.length) return;
-      const path = paths[0];
-      alt = String(path).split("/").pop() || "图片";
-      let bytes = null;
-      try {
-        bytes = await Workspace.ReadBytesAsync(path);
-      } catch (err) {}
-      if (!bytes) {
-        Toast.Error("读取图片失败", "只能选择当前工作区内的图片，或改用图片链接");
-        return;
-      }
-      if (bytes.length > 4 * 1024 * 1024) {
-        Toast.Error("图片太大", "单张图片最大 4MB");
-        return;
-      }
-      const m = /\.([a-z0-9]+)$/i.exec(path);
-      const ext = m ? m[1].toLowerCase() : "png";
-      const mime =
-        { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", bmp: "image/bmp" }[ext] ||
-        "image/png";
-      src = `data:${mime};base64,${base64(bytes)}`;
+      insertImageMarkdown("图片", url.trim());
+      return;
     }
-    editor.Insert(`![${alt.replace(/[\[\]]/g, "")}](${src})`);
-    focusEditor();
+    let paths = null;
+    try {
+      paths = await Workspace.PickFileAsync({
+        title: "选择图片",
+        multiple: false,
+        extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"],
+      });
+    } catch (err) {}
+    if (!paths || !paths.length) return;
+    const path = paths[0];
+    const session = Sessions.Routed();
+    const dir = session && session.directory;
+    let rel = "";
+    try {
+      rel = dir ? Workspace.Relative(path, dir) || "" : "";
+    } catch (err) {}
+    if (!rel) {
+      Toast.Error("读取图片失败", "只能选择当前工作区内的图片，或改用图片链接");
+      return;
+    }
+    const alt = String(rel).split("/").pop() || "图片";
+    insertImageMarkdown(alt, rel);
   }
 
   const TOOLS = [
@@ -420,6 +464,80 @@ module.exports = plugin.defineWindow((ctx) => {
 
   migrateArchive();
 
+  const IMAGE_LINE = /^\s*!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)\s*$/;
+
+  function previewBlocks(text) {
+    const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+    const blocks = [];
+    let buf = [];
+    let fence = false;
+    const flush = () => {
+      if (!buf.length) return;
+      const src = buf.join("\n");
+      if (src.trim()) blocks.push({ type: "text", src });
+      buf = [];
+    };
+    for (const line of lines) {
+      if (/^```/.test(line.trim())) {
+        fence = !fence;
+        buf.push(line);
+        continue;
+      }
+      if (!fence) {
+        const m = IMAGE_LINE.exec(line);
+        if (m) {
+          flush();
+          blocks.push({ type: "image", alt: m[1] || "图片", src: m[2] || m[3] || "" });
+          continue;
+        }
+      }
+      buf.push(line);
+    }
+    flush();
+    return blocks;
+  }
+
+  function previewImageVersion(text) {
+    return previewBlocks(text)
+      .filter((b) => b.type === "image" && b.src && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(b.src))
+      .map((b) => {
+        try {
+          const id = Images.LoadWorkspace(b.src.replace(/^\.\//, ""), { maxSize: 1400 });
+          if (!id) return "none";
+          const state = Images.State(id);
+          return state ? `${state.status}:${state.width || 0}x${state.height || 0}` : "?";
+        } catch (err) {
+          return "err";
+        }
+      })
+      .join(",");
+  }
+
+  function previewNodes(text, imageH) {
+    const blocks = previewBlocks(text);
+    if (!blocks.length) {
+      return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
+    }
+    return blocks.map((b, i) => {
+      if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small" });
+      const alt = b.alt || "图片";
+      const src = String(b.src || "").trim();
+      const h = typeof imageH === "number" ? imageH : 220;
+      const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
+      if (relative) {
+        let image = null;
+        try {
+          image = Images.LoadWorkspace(src.replace(/^\.\//, ""), { maxSize: 1400 });
+        } catch (err) {}
+        if (image) {
+          return ui.image({ key: `img-${i}`, image, w: "full", h, fit: "contain", radius: 6, preview: true, label: alt });
+        }
+        return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
+      }
+      return ui.image({ key: `img-${i}`, src, w: "full", h, fit: "contain", radius: 6, preview: true, label: alt });
+    });
+  }
+
   ctx.AddDialog({
     id: "notes",
     title: "会话笔记",
@@ -435,7 +553,13 @@ module.exports = plugin.defineWindow((ctx) => {
       const session = (props.data && props.data.sessionId) || routed();
       const note = normalizeNote(notes.Get(session));
       const all = allNotes();
-      const version = `${dirty.Version()}:${session}:${preview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}`;
+      const imageStates =
+        tab === "all"
+          ? all.map((item) => previewImageVersion(item.text || "")).join(";")
+          : preview
+            ? previewImageVersion(String(editor.Text() || ""))
+            : "";
+      const version = `${dirty.Version()}:${session}:${preview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}:${imageStates}`;
       return view.Memo(`notes-dialog-${session}`, version, () => {
         if (!session) {
           return ui.frame({ direction: "col", w: "full", h: "full" }, [
@@ -457,7 +581,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                   ]),
-                  ui.markdown({ source: item.text || "", size: "small" }),
+                  ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 140)),
                 ],
                 same ? "surface-2" : undefined
               );
@@ -468,8 +592,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const hint = preview ? "预览模式 · 点「返回编辑」继续写" : "输入即自动保存 · 点「预览」查看渲染效果";
         const currentView = ui.col({ w: "full", grow: 1, minH: 0, gap: 8 }, [
           preview ? ui.text("") : ui.row({ gap: 6, wrap: true }, TOOLS.map(([t, h, fn]) => toolButton(t, h, fn))),
-          preview
-            ? ui.col(PREVIEW, [ui.markdown({ source: previewText, size: "small" })])
+          preview ? ui.col(PREVIEW, previewNodes(previewText))
             : ui.col({ key: "notes-editor-hit", w: "full", h: PANE_H, cursor: "text", onPress: focusEditor }, [
                 ui.field({
                   key: "notes-editor",
@@ -480,14 +603,7 @@ module.exports = plugin.defineWindow((ctx) => {
                   h: PANE_H,
                   placeholder: "记下待追问的问题…  输入即自动保存",
                   onPaste: (e) => {
-                    if (e && e.hasImage) {
-                      Toast.Info(
-                        "不支持直接粘贴截图",
-                        App.Platform === "macos"
-                          ? "点工具栏「🖼」→「剪贴板图片」插入当前截图，或选工作区文件/图片链接"
-                          : "先把图片保存到工作区，再点工具栏「🖼」选择，或改用图片链接"
-                      );
-                    }
+                    if (e && e.hasImage) void insertClipboardImage();
                   },
                 }),
               ]),

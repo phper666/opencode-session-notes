@@ -51,9 +51,10 @@ git clone https://github.com/phper666/opencode-session-notes.git \
 
 - **当前会话**：单栏 Markdown 编辑器，当前会话只有一篇笔记，输入即自动保存
 - 工具栏：加粗、斜体、标题、列表、引用、行内代码、链接、插入图片
-- 图片支持：点击工具栏「🖼」选择「剪贴板图片」（仅 macOS）、「工作区图片文件」或「图片链接」；工作区文件/剪贴板图片会转成 data URL 写入 Markdown（单张 ≤ 4MB）
-- 「剪贴板图片」会在 `plugin.toml` 申请 `process` 权限，通过 `/usr/bin/osascript` 读取 macOS 剪贴板；首次升级需在 Settings → Extensions → Plugins 重新批准权限
-- 限制：OpenCode API 不直接提供剪贴板图片字节（`onPaste` 只给 `hasImage`），所以编辑器里直接粘贴截图仍会提示改用工具栏「🖼」；Windows/Linux 不显示剪贴板图片选项
+- 图片支持：点击工具栏「🖼」选择「剪贴板图片」（仅 macOS）、「工作区图片文件」或「图片链接」；剪贴板图片/截图会自动保存到当前工作区 `.opencode/notes-images/`，Markdown 只写入短路径；也可直接在编辑区粘贴截图触发保存（macOS，单张 ≤ 4MB）
+- 预览区用 `ui.image` 按路径真实渲染图片（OpenCode 的 `ui.markdown` 不渲染图片），旧笔记中的 `data:image/...` 也兼容
+- 权限：`plugin.toml` 申请 `process`（`/usr/bin/osascript` 读取 macOS 剪贴板）和 `workspace-write`（写图片到工作区）；首次升级需在 Settings → Extensions → Plugins 重新批准
+- 限制：Windows/Linux 不显示剪贴板图片选项；工作区图片只能选择当前工作区内的文件；图片文件名不自动清理
 - 底部「预览 / 返回编辑」切换渲染视图
 - 顶部「当前会话 / 全部会话」标签：全部会话为只读跨会话总览，每个会话显示一篇笔记与更新时间，点击会话标题 tag 可直接跳到该会话
 - 笔记按会话隔离；旧版的多条笔记/草稿会在升级后自动合并为一篇
@@ -68,10 +69,11 @@ git -C ~/.config/opencode/plugins/session-notes pull --ff-only
 
 ## 权限与存储
 
-- `plugin.toml` 不申请任何特权 `capabilities`（不使用 embeds / network / process 等）
-- 存储仅使用 OpenCode 本地插件 store：
+- `plugin.toml` 申请 `process`、`workspace-write` 两个 capability
+- 存储使用 OpenCode 本地插件 store：
   - `notes`（session 级）：当前会话的一篇笔记 `{ text, updated }`
   - `allNotes`（global 级）：每个会话一篇的跨会话归档，用于「全部会话」总览
+- 剪贴板/粘贴图片保存在当前工作区 `.opencode/notes-images/`
 
 ## 常见问题
 
