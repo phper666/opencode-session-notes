@@ -117,6 +117,8 @@ module.exports = plugin.defineWindow((ctx) => {
   let migrated = false;
   let imageViewer = null;
   const expandedAll = new Set();
+  const rawAll = new Set();
+  const rawEditors = new Map();
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -190,6 +192,14 @@ module.exports = plugin.defineWindow((ctx) => {
       title = s && typeof s.title === "string" ? s.title.trim() : "";
     } catch (err) {}
     return title || fallback || "未命名会话";
+  }
+
+  function sessionDirectory(id) {
+    try {
+      const s = id && Sessions.Get(id);
+      return s && typeof s.directory === "string" ? s.directory : "";
+    } catch (err) {}
+    return "";
   }
 
   function syncArchive(session) {
@@ -525,10 +535,11 @@ module.exports = plugin.defineWindow((ctx) => {
     return blocks;
   }
 
+  const isRelativeImageSrc = (src) => src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
+
   function previewImageId(src, maxSize) {
     const opts = { maxSize: maxSize || 1400 };
-    const relative = src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
-    if (relative) return Images.LoadWorkspace(src.replace(/^\.\//, ""), opts);
+    if (isRelativeImageSrc(src)) return Images.LoadWorkspace(src.replace(/^\.\//, ""), opts);
     return Images.Load(src, opts);
   }
 
@@ -809,7 +820,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]);
   }
 
-  function previewNodes(text, imageH, imageW) {
+  function previewNodes(text, imageH, imageW, allowRelative) {
     const blocks = previewBlocks(text);
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
@@ -820,6 +831,9 @@ module.exports = plugin.defineWindow((ctx) => {
       if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small", selectable: true });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
+      if (allowRelative === false && isRelativeImageSrc(src)) {
+        return ui.col({ key: `img-other-${i}` }, [ui.text(`图片在另一个工作区：${src}（点会话标题打开原会话查看）`, MUTED)]);
+      }
       let image = null;
       try {
         image = previewImageId(src);
@@ -856,9 +870,27 @@ module.exports = plugin.defineWindow((ctx) => {
     dirty.Fire();
   }
 
-  function allThumbNodes(text) {
+  function toggleRaw(sessionId, text) {
+    if (rawAll.has(sessionId)) {
+      rawAll.delete(sessionId);
+    } else {
+      rawAll.add(sessionId);
+      let ed = rawEditors.get(sessionId);
+      if (!ed) {
+        ed = ctx.CreateEditor("");
+        rawEditors.set(sessionId, ed);
+      }
+      ed.SetText(text || "");
+    }
+    dirty.Fire();
+  }
+
+  function allThumbNodes(text, allowRelative) {
     const images = previewBlocks(text).filter((b) => b.type === "image" && b.src);
     if (!images.length) return null;
+    if (allowRelative === false && images.some((img) => isRelativeImageSrc(img.src.trim()))) {
+      return ui.text(`${images.length} 张图片（在另一个工作区，打开原会话查看）`, MUTED);
+    }
     const thumbs = [];
     images.slice(0, 3).forEach((img, i) => {
       let id = null;
@@ -929,6 +961,8 @@ module.exports = plugin.defineWindow((ctx) => {
       const session = (props.data && props.data.sessionId) || routed();
       const note = normalizeNote(notes.Get(session));
       const all = allNotes();
+      const routedSession = Sessions.Routed();
+      const activeDir = (routedSession && routedSession.directory) || sessionDirectory(session);
       const imageStates =
         tab === "all"
           ? all.map((item) => previewImageVersion(item.text || "")).join(";")
@@ -950,13 +984,28 @@ module.exports = plugin.defineWindow((ctx) => {
               const label = title.length > 28 ? `${title.slice(0, 27)}…` : title;
               const same = item.sessionId === session;
               const expanded = expandedAll.has(item.sessionId);
+              const raw = rawAll.has(item.sessionId);
+              const itemDir = sessionDirectory(item.sessionId);
+              const sameWorkspace = !itemDir || !activeDir || itemDir === activeDir;
               const summary = noteSummary(item.text || "");
-              const thumbs = allThumbNodes(item.text || "");
+              const thumbs = allThumbNodes(item.text || "", sameWorkspace);
               const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted", selectable: true })];
               if (thumbs) collapsed.push(thumbs);
-              const body = expanded
-                ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420))
-                : ui.col({ w: "full", gap: 6 }, collapsed);
+              const body = raw
+                ? ui.col({ w: "full", gap: 4 }, [
+                    ui.field({
+                      key: `all-raw-${item.sessionId}`,
+                      editor: rawEditors.get(item.sessionId),
+                      readOnly: true,
+                      multiline: true,
+                      mono: true,
+                      w: "full",
+                      h: 240,
+                    }),
+                  ])
+                : expanded
+                  ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420, sameWorkspace))
+                  : ui.col({ w: "full", gap: 6 }, collapsed);
               return card(
                 `all-${item.sessionId}`,
                 [
@@ -975,6 +1024,12 @@ module.exports = plugin.defineWindow((ctx) => {
                       ...TOOL,
                     }),
                     ui.button({
+                      text: raw ? "渲染" : "原文",
+                      help: raw ? "显示渲染结果和图片" : "显示可整段选择复制的 Markdown 原文",
+                      onPress: () => toggleRaw(item.sessionId, item.text || ""),
+                      ...TOOL,
+                    }),
+                    !raw && ui.button({
                       text: expanded ? "收起" : "展开",
                       help: expanded ? "收起全文" : "展开全文",
                       onPress: () => toggleAll(item.sessionId),
