@@ -9,13 +9,14 @@ const IMAGE_DIR = ".opencode/notes-images";
 const MUTED = Object.freeze({ size: 12, color: "text-muted" });
 const ROW = Object.freeze({ gap: 8, align: "center" });
 const TOOL = Object.freeze({ size: 12, px: 8, py: 4, radius: 6, variant: "ghost" });
-const CARD = Object.freeze({ gap: 4, py: 8, px: 10, border: "border-weak", borderWidth: 1, radius: 8 });
-const LIST = Object.freeze({ w: "full", scrollY: true, grow: 1, minH: 0, gap: 8, pr: 4 });
+const CARD = Object.freeze({ w: "full", minW: 0, gap: 4, py: 8, px: 10, border: "border-weak", borderWidth: 1, radius: 8 });
+const LIST = Object.freeze({ w: "full", minW: 0, scrollY: true, grow: 1, minH: 0, gap: 8, pr: 4 });
 const PREVIEW = Object.freeze({
   key: "notes-preview",
   w: "full",
   h: PANE_H,
   scrollY: true,
+  minW: 0,
   minH: 0,
   pad: 8,
   border: "border-weak",
@@ -840,7 +841,7 @@ module.exports = plugin.defineWindow((ctx) => {
         description: `${MOD_LABEL}+右键点击位置放大 · ${MOD_LABEL}+左键缩小 · 🔍 切换 200% · 双指滑动平移`,
         closeLabel: "关闭",
       }),
-      ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
+      ui.col({ w: "full", minW: 0, grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
         ui.row({ w: "full", gap: 6, align: "center" }, [
           ui.button({ text: "−", help: "缩小", onPress: () => setViewerZoom(item.zoom / 1.25), ...TOOL }),
           ui.text(`${Math.round(item.zoom * 100)}%`, MUTED),
@@ -876,10 +877,10 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
     }
-    const maxH = typeof imageH === "number" ? imageH : 240;
+    const maxH = typeof imageH === "number" ? imageH : 420;
     const maxW = typeof imageW === "number" ? imageW : 620;
     return blocks.map((b, i) => {
-      if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small", selectable: true });
+      if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small", selectable: true, w: "full", shrink: true, cursor: "text" });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
       const otherWorkspace = isRelativeImageSrc(src) && baseDir && activeDir && baseDir !== activeDir;
@@ -903,6 +904,8 @@ module.exports = plugin.defineWindow((ctx) => {
       return ui.row({
         key: `img-${i}`,
         w: "full",
+        minW: 0,
+        shrink: true,
         justify: "center",
         role: "button",
         label: `${alt}（点击查看大图）`,
@@ -1057,10 +1060,10 @@ module.exports = plugin.defineWindow((ctx) => {
               const itemDir = sessionDirectory(item.sessionId);
               const summary = noteSummary(item.text || "");
               const thumbs = allThumbNodes(item.text || "", itemDir, activeDir);
-              const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted", selectable: true })];
+              const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted", selectable: true, wrap: true, w: "full", minW: 0, shrink: true, cursor: "text" })];
               if (thumbs) collapsed.push(thumbs);
               const body = raw
-                ? ui.col({ w: "full", gap: 4 }, [
+                ? ui.col({ w: "full", minW: 0, shrink: true, gap: 4 }, [
                     ui.field({
                       key: `all-raw-${item.sessionId}`,
                       editor: rawEditors.get(item.sessionId),
@@ -1068,20 +1071,23 @@ module.exports = plugin.defineWindow((ctx) => {
                       multiline: true,
                       mono: true,
                       w: "full",
+                      minW: 0,
+                      shrink: true,
                       h: 240,
                     }),
                   ])
                 : expanded
-                  ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420, itemDir, activeDir))
-                  : ui.col({ w: "full", gap: 6 }, collapsed);
+                  ? ui.col({ w: "full", minW: 0, shrink: true, gap: 4 }, previewNodes(item.text || "", 420, 560, itemDir, activeDir))
+                  : ui.col({ w: "full", minW: 0, shrink: true, gap: 6 }, collapsed);
               return card(
                 `all-${item.sessionId}`,
                 [
-                  ui.row({ w: "full", gap: 8, align: "center", wrap: true }, [
-                    ui.pill({ text: label, icon: "notes:logo", help: "打开对应会话", onPress: () => openSession(item.sessionId) }),
+                  ui.row({ w: "full", gap: 8, align: "center", wrap: true, minW: 0, shrink: true }, [
+                    ui.pill({ text: label, icon: "notes:logo", help: "打开对应会话", shrink: true, onPress: () => openSession(item.sessionId) }),
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
-                    ui.row({ grow: 1 }, []),
+                  ]),
+                  ui.row({ w: "full", gap: 6, align: "center", wrap: true, justify: "end", minW: 0, shrink: true }, [
                     ui.button({
                       text: "复制",
                       help: "复制这篇笔记的 Markdown 原文",
@@ -1116,7 +1122,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const currentView = ui.col({ w: "full", grow: 1, minH: 0, gap: 8 }, [
           preview ? ui.text("") : ui.row({ gap: 6, wrap: true }, TOOLS.map(([t, h, fn]) => toolButton(t, h, fn))),
           preview ? ui.col(PREVIEW, previewNodes(previewText))
-            : ui.col({ key: "notes-editor-hit", w: "full", h: PANE_H, cursor: "text", onPress: focusEditor }, [
+            : ui.col({ key: "notes-editor-hit", w: "full", minW: 0, h: PANE_H, cursor: "text", onPress: focusEditor }, [
                 ui.field({
                   key: "notes-editor",
                   editor,
@@ -1140,7 +1146,7 @@ module.exports = plugin.defineWindow((ctx) => {
             description: tab === "all" ? `${all.length} 个会话 · 只读总览` : "仅当前会话可见 · 输入即自动保存",
             closeLabel: "关闭",
           }),
-          ui.col({ w: "full", grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
+          ui.col({ w: "full", minW: 0, grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
             ui.row({ w: "full", gap: 10, align: "center", wrap: true }, [
               ui.segmented({
                 items: TABS,
@@ -1156,7 +1162,7 @@ module.exports = plugin.defineWindow((ctx) => {
             tab === "all" ? allView : currentView,
           ]),
         ];
-        return ui.frame({ direction: "col", w: "full", h: "full" }, dialogChildren);
+        return ui.frame({ direction: "col", w: "full", h: "full", minW: 0 }, dialogChildren);
       });
     },
   });
