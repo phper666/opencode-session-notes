@@ -65,7 +65,7 @@ function loadPlugin() {
     Workspace: { WriteFileAsync: async () => ({ ok: true }), PickFileAsync: async () => [], Relative: () => "" },
     App: { Platform: "macos" },
     Process: { RunAsync: async () => ({ ok: true, stdout: "" }) },
-    Images: { Load: () => "img", LoadWorkspace: () => "img", State: () => null },
+    Images: { Load: () => "img", LoadWorkspace: () => "img", FromEncoded: () => "img", State: () => null },
     System: { CopyText() {} },
   };
   const ctx = {
@@ -126,7 +126,8 @@ test("code invariants documented to users", () => {
   assert.match(source, /ui\.markdown\(\{ key: `md-\$\{i\}`, source: b\.src, size: "small", selectable: true \}\)/);
   assert.match(source, /System\.CopyText\(/);
   assert.match(source, /readOnly: true/);
-  assert.match(source, /图片在另一个工作区/);
+  assert.match(source, /Images\.FromEncoded\(/);
+  assert.match(source, /正在加载图片/);
   assert.match(readme, /620×240/);
   assert.doesNotMatch(readme + installDoc, /620×160/);
   assert.match(installDoc, /scripts\/install\.sh/);

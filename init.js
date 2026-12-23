@@ -119,6 +119,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const expandedAll = new Set();
   const rawAll = new Set();
   const rawEditors = new Map();
+  const externalImages = new Map();
 
   const routed = () => {
     const s = Sessions.Routed();
@@ -537,6 +538,54 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const isRelativeImageSrc = (src) => src !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(src);
 
+  function externalImagePath(baseDir, src) {
+    if (!baseDir) return "";
+    const rel = src.replace(/^\.\//, "");
+    if (!rel || rel.split("/").includes("..")) return "";
+    return `${baseDir.replace(/[\\/]+$/, "")}/${rel}`;
+  }
+
+  function imageReadCommand(abs) {
+    if (App.Platform === "windows") {
+      const escaped = abs.replace(/'/g, "''");
+      return {
+        program: "powershell.exe",
+        args: ["-NoProfile", "-NonInteractive", "-Command", `[Convert]::ToBase64String([IO.File]::ReadAllBytes('${escaped}'))`],
+      };
+    }
+    if (App.Platform === "macos") return { program: "/usr/bin/base64", args: ["-i", abs] };
+    return { program: "base64", args: ["-w0", abs] };
+  }
+
+  async function loadExternalImage(abs) {
+    const rec = externalImages.get(abs);
+    if (!rec) return;
+    try {
+      const out = await Process.RunAsync({ ...imageReadCommand(abs), timeout: 15 });
+      if (!out || !out.ok) throw new Error("read failed");
+      const bytes = fromBase64(String(out.stdout || ""));
+      const id = bytes.length ? Images.FromEncoded(bytes) : null;
+      if (!id) throw new Error("decode failed");
+      rec.id = id;
+      rec.status = "ready";
+    } catch (err) {
+      rec.status = "error";
+    }
+    dirty.Fire();
+  }
+
+  function externalImage(baseDir, src) {
+    const abs = externalImagePath(baseDir, src);
+    if (!abs) return { status: "error", id: null };
+    let rec = externalImages.get(abs);
+    if (!rec) {
+      rec = { status: "loading", id: null };
+      externalImages.set(abs, rec);
+      void loadExternalImage(abs);
+    }
+    return rec;
+  }
+
   function previewImageId(src, maxSize) {
     const opts = { maxSize: maxSize || 1400 };
     if (isRelativeImageSrc(src)) return Images.LoadWorkspace(src.replace(/^\.\//, ""), opts);
@@ -573,12 +622,14 @@ module.exports = plugin.defineWindow((ctx) => {
     return null;
   }
 
-  function openImageDialog(src, alt) {
+  function openImageDialog(src, alt, existingImage) {
     const value = String(src || "").trim();
-    let image = null;
-    try {
-      image = previewImageId(value);
-    } catch (err) {}
+    let image = existingImage || null;
+    if (!image) {
+      try {
+        image = previewImageId(value);
+      } catch (err) {}
+    }
     imageViewer = {
       src: value,
       image,
@@ -820,7 +871,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]);
   }
 
-  function previewNodes(text, imageH, imageW, allowRelative) {
+  function previewNodes(text, imageH, imageW, baseDir, activeDir) {
     const blocks = previewBlocks(text);
     if (!blocks.length) {
       return [ui.col({ key: "md-empty" }, [ui.markdown({ source: "*（空）*", size: "small" })])];
@@ -831,13 +882,22 @@ module.exports = plugin.defineWindow((ctx) => {
       if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small", selectable: true });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
-      if (allowRelative === false && isRelativeImageSrc(src)) {
-        return ui.col({ key: `img-other-${i}` }, [ui.text(`图片在另一个工作区：${src}（点会话标题打开原会话查看）`, MUTED)]);
-      }
+      const otherWorkspace = isRelativeImageSrc(src) && baseDir && activeDir && baseDir !== activeDir;
       let image = null;
-      try {
-        image = previewImageId(src);
-      } catch (err) {}
+      if (otherWorkspace) {
+        const rec = externalImage(baseDir, src);
+        if (rec.status === "loading") {
+          return ui.col({ key: `img-loading-${i}` }, [ui.text(`正在加载图片：${src}`, MUTED)]);
+        }
+        if (rec.status !== "ready" || !rec.id) {
+          return ui.col({ key: `img-other-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
+        }
+        image = rec.id;
+      } else {
+        try {
+          image = previewImageId(src);
+        } catch (err) {}
+      }
       if (!image) return ui.col({ key: `img-${i}` }, [ui.text(`图片无法加载：${src}`, MUTED)]);
       const box = imageBox(image, maxH, maxW) || { w: "full", h: maxH };
       return ui.row({
@@ -847,7 +907,7 @@ module.exports = plugin.defineWindow((ctx) => {
         role: "button",
         label: `${alt}（点击查看大图）`,
         cursor: "zoom-in",
-        onPress: () => openImageDialog(src, alt),
+        onPress: () => openImageDialog(src, alt, image),
       }, [
         ui.image({ image, ...box, fit: "contain", radius: 8, border: "border-weak", borderWidth: 1, label: alt }),
       ]);
@@ -885,18 +945,24 @@ module.exports = plugin.defineWindow((ctx) => {
     dirty.Fire();
   }
 
-  function allThumbNodes(text, allowRelative) {
+  function allThumbNodes(text, baseDir, activeDir) {
     const images = previewBlocks(text).filter((b) => b.type === "image" && b.src);
     if (!images.length) return null;
-    if (allowRelative === false && images.some((img) => isRelativeImageSrc(img.src.trim()))) {
-      return ui.text(`${images.length} 张图片（在另一个工作区，打开原会话查看）`, MUTED);
-    }
     const thumbs = [];
+    let pending = 0;
     images.slice(0, 3).forEach((img, i) => {
+      const src = img.src.trim();
+      const otherWorkspace = isRelativeImageSrc(src) && baseDir && activeDir && baseDir !== activeDir;
       let id = null;
-      try {
-        id = previewImageId(img.src.trim(), 180);
-      } catch (err) {}
+      if (otherWorkspace) {
+        const rec = externalImage(baseDir, src);
+        if (rec.status === "loading") pending++;
+        else if (rec.status === "ready") id = rec.id;
+      } else {
+        try {
+          id = previewImageId(src, 180);
+        } catch (err) {}
+      }
       if (!id) return;
       thumbs.push(
         ui.col(
@@ -911,13 +977,16 @@ module.exports = plugin.defineWindow((ctx) => {
             role: "button",
             label: `${img.alt || "图片"}（点击查看大图）`,
             cursor: "zoom-in",
-            onPress: () => openImageDialog(img.src.trim(), img.alt || "图片"),
+            onPress: () => openImageDialog(src, img.alt || "图片", id),
           },
           [ui.image({ image: id, w: "full", h: "full", fit: "contain", radius: 4 })]
         )
       );
     });
-    if (!thumbs.length) return null;
+    if (!thumbs.length) {
+      if (pending) return ui.text(`正在加载 ${images.length} 张图片…`, MUTED);
+      return null;
+    }
     const rest = images.length - thumbs.length;
     return ui.row({ w: "full", gap: 6, align: "center", wrap: true }, [
       ...thumbs,
@@ -986,9 +1055,8 @@ module.exports = plugin.defineWindow((ctx) => {
               const expanded = expandedAll.has(item.sessionId);
               const raw = rawAll.has(item.sessionId);
               const itemDir = sessionDirectory(item.sessionId);
-              const sameWorkspace = !itemDir || !activeDir || itemDir === activeDir;
               const summary = noteSummary(item.text || "");
-              const thumbs = allThumbNodes(item.text || "", sameWorkspace);
+              const thumbs = allThumbNodes(item.text || "", itemDir, activeDir);
               const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted", selectable: true })];
               if (thumbs) collapsed.push(thumbs);
               const body = raw
@@ -1004,7 +1072,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     }),
                   ])
                 : expanded
-                  ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420, sameWorkspace))
+                  ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420, itemDir, activeDir))
                   : ui.col({ w: "full", gap: 6 }, collapsed);
               return card(
                 `all-${item.sessionId}`,
