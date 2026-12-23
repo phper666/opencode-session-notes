@@ -102,6 +102,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const App = ctx.GetService("App");
   const Process = ctx.GetService("Process");
   const Images = ctx.GetService("Images");
+  const System = ctx.GetService("System");
   const MOD_LABEL = App.Platform === "macos" ? "⌘" : "Ctrl";
 
   const notes = Store.SessionValue("notes", { text: "", updated: 0 });
@@ -816,7 +817,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const maxH = typeof imageH === "number" ? imageH : 240;
     const maxW = typeof imageW === "number" ? imageW : 620;
     return blocks.map((b, i) => {
-      if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small" });
+      if (b.type === "text") return ui.markdown({ key: `md-${i}`, source: b.src, size: "small", selectable: true });
       const alt = b.alt || "图片";
       const src = String(b.src || "").trim();
       let image = null;
@@ -951,7 +952,7 @@ module.exports = plugin.defineWindow((ctx) => {
               const expanded = expandedAll.has(item.sessionId);
               const summary = noteSummary(item.text || "");
               const thumbs = allThumbNodes(item.text || "");
-              const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted" })];
+              const collapsed = [ui.text(summary || "（无文字内容）", { size: 12, color: "text-muted", selectable: true })];
               if (thumbs) collapsed.push(thumbs);
               const body = expanded
                 ? ui.col({ w: "full", gap: 4 }, previewNodes(item.text || "", 120, 420))
@@ -964,6 +965,15 @@ module.exports = plugin.defineWindow((ctx) => {
                     ui.text(formatTime(item.updated), MUTED),
                     same ? ui.text("当前会话", MUTED) : ui.text(""),
                     ui.row({ grow: 1 }, []),
+                    ui.button({
+                      text: "复制",
+                      help: "复制这篇笔记的 Markdown 原文",
+                      onPress: () => {
+                        System.CopyText(item.text || "");
+                        Toast.Info("已复制", "笔记原文已复制到剪贴板");
+                      },
+                      ...TOOL,
+                    }),
                     ui.button({
                       text: expanded ? "收起" : "展开",
                       help: expanded ? "收起全文" : "展开全文",

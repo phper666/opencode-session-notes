@@ -66,6 +66,7 @@ function loadPlugin() {
     App: { Platform: "macos" },
     Process: { RunAsync: async () => ({ ok: true, stdout: "" }) },
     Images: { Load: () => "img", LoadWorkspace: () => "img", State: () => null },
+    System: { CopyText() {} },
   };
   const ctx = {
     GetService: (name) => services[name],
@@ -122,6 +123,8 @@ test("code invariants documented to users", () => {
   assert.doesNotMatch(source, /onMagnify/);
   assert.doesNotMatch(source, /onWheel/);
   assert.match(source, /onScroll: viewerPanScroll/);
+  assert.match(source, /ui\.markdown\(\{ key: `md-\$\{i\}`, source: b\.src, size: "small", selectable: true \}\)/);
+  assert.match(source, /System\.CopyText\(/);
   assert.match(readme, /620×240/);
   assert.doesNotMatch(readme + installDoc, /620×160/);
   assert.match(installDoc, /scripts\/install\.sh/);
