@@ -169,6 +169,9 @@ test("code invariants documented to users", () => {
   assert.match(source, /livePreview \? "实时预览：开" : "实时预览：关"/);
   assert.match(source, /dialogIdForSize/);
   assert.match(source, /notes-fullscreen/);
+  assert.match(source, /pin: \{ top: 12, right: 52 \}/);
+  assert.match(source, /outline-maximize/);
+  assert.match(source, /outline-magnifier-minus/);
   assert.match(source, /readOnly: true/);
   assert.match(source, /Images\.FromEncoded\(/);
   assert.match(source, /正在加载图片/);
