@@ -110,7 +110,12 @@ test("manifest and docs agree on contract and entry", () => {
 
 test("plugin registers expected dialogs, command, shortcut, slash and pill", () => {
   const { registrations, opened, setRouted } = loadPlugin();
-  assert.deepEqual(registrations.dialogs.map((d) => [d.id, d.size]), [["notes-image", "fullscreen"], ["notes", "large"]]);
+  assert.deepEqual(registrations.dialogs.map((d) => [d.id, d.size]), [
+    ["notes-image", "fullscreen"],
+    ["notes", "large"],
+    ["notes-fullscreen", "fullscreen"],
+    ["notes-small", "medium"],
+  ]);
   assert.equal(registrations.pills.length, 1);
   assert.equal(registrations.pills[0].show().label, "笔记");
   assert.equal(registrations.commands.length, 1);
@@ -162,6 +167,8 @@ test("code invariants documented to users", () => {
   assert.match(source, /wrap\("~~", "~~", "文本"\)/);
   assert.match(source, /function toggleLivePreview\(\)/);
   assert.match(source, /livePreview \? "实时预览：开" : "实时预览：关"/);
+  assert.match(source, /dialogIdForSize/);
+  assert.match(source, /notes-fullscreen/);
   assert.match(source, /readOnly: true/);
   assert.match(source, /Images\.FromEncoded\(/);
   assert.match(source, /正在加载图片/);

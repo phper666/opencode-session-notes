@@ -115,6 +115,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let loading = false;
   let preview = false;
   let livePreview = true;
+  let dialogSize = "large";
   let tab = "current";
   let migrated = false;
   let imageViewer = null;
@@ -525,6 +526,16 @@ module.exports = plugin.defineWindow((ctx) => {
     dirty.Fire();
   }
 
+  const dialogIdForSize = (size) => (size === "fullscreen" ? "notes-fullscreen" : size === "medium" ? "notes-small" : "notes");
+
+  function setDialogSize(size) {
+    if (dialogSize === size) return;
+    dialogSize = size;
+    const session = activeSession || routed();
+    if (session) Dialog.Open(dialogIdForSize(size), { sessionId: session });
+    dirty.Fire();
+  }
+
   function openDialog(sessionId, opts) {
     const session = sessionId || routed();
     if (!session) {
@@ -545,7 +556,7 @@ module.exports = plugin.defineWindow((ctx) => {
     syncArchive(session);
     loadEditor(note.text);
     dirty.Fire();
-    Dialog.Open("notes", { sessionId: session });
+    Dialog.Open(dialogIdForSize(dialogSize), { sessionId: session });
     if (!preview) focusEditor();
   }
 
@@ -1065,10 +1076,8 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   });
 
-  ctx.AddDialog({
-    id: "notes",
+  const notesDialog = {
     title: "会话笔记",
-    size: "large",
     layer: "standard",
     radius: 12,
     onDismiss: () => {
@@ -1221,6 +1230,18 @@ module.exports = plugin.defineWindow((ctx) => {
                 tab === "all" ? `${all.length} 个会话 · 点会话标题跳转` : `${note.text ? "已保存" : "暂无笔记"} · 自动保存`,
                 MUTED
               ),
+              ui.button({
+                text: dialogSize === "fullscreen" ? "退出全屏" : "全屏",
+                help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
+                onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
+                ...TOOL,
+              }),
+              ui.button({
+                text: dialogSize === "medium" ? "还原" : "缩小",
+                help: dialogSize === "medium" ? "恢复大尺寸弹框" : "缩小弹框",
+                onPress: () => setDialogSize(dialogSize === "medium" ? "large" : "medium"),
+                ...TOOL,
+              }),
             ]),
             tab === "all" ? allView : currentView,
           ]),
@@ -1228,7 +1249,10 @@ module.exports = plugin.defineWindow((ctx) => {
         return ui.frame({ direction: "col", w: "full", h: "full", minW: 0 }, dialogChildren);
       });
     },
-  });
+  };
+  for (const [size, id] of [["large", "notes"], ["fullscreen", "notes-fullscreen"], ["medium", "notes-small"]]) {
+    ctx.AddDialog({ ...notesDialog, id, size });
+  }
 
   ctx.AddComposerPill({
     id: "open",
