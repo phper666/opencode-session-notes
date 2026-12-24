@@ -444,6 +444,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const TOOLS = [
     ["B", "加粗 **文本**", () => wrap("**", "**", "文本")],
     ["I", "斜体 *文本*", () => wrap("*", "*", "文本")],
+    ["S", "删除线 ~~文本~~", () => wrap("~~", "~~", "文本")],
     ["H", "标题 ## ", () => prefixLines("## ")],
     ["•", "列表 - ", () => prefixLines("- ")],
     ["1.", "有序列表 1. ", () => prefixLines("1. ")],
