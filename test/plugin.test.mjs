@@ -168,7 +168,8 @@ test("code invariants documented to users", () => {
   assert.match(source, /livePreview \? "实时预览：开" : "实时预览：关"/);
   assert.match(source, /dialogIdForSize/);
   assert.match(source, /notes-fullscreen/);
-  assert.match(source, /pin: \{ top: 16, right: 44 \}/);
+  assert.match(source, /key: "notes-dialog-close"/);
+  assert.doesNotMatch(source, /pin: \{ top: \d+, right: \d+ \}/);
   assert.match(source, /outline-maximize/);
   assert.match(source, /ui\.iconButton\(\{/);
   assert.doesNotMatch(source, /notes-small|outline-magnifier-minus|outline-reset/);

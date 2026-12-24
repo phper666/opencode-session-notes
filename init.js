@@ -1076,15 +1076,45 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   });
 
+  const resetNotesDialog = () => {
+    if (activeSession) syncArchive(activeSession);
+    preview = false;
+    tab = "current";
+  };
+
+  const notesHeader = (description) => {
+    const titleRow = ui.row({ w: "full", gap: 8, align: "center", minW: 0 }, [
+      ui.text("会话笔记", { size: 15, weight: "semibold", grow: 1, minW: 0 }),
+      ui.row({ gap: 2, align: "center", shrink: false }, [
+        ui.iconButton({
+          key: "notes-dialog-size",
+          icon: dialogSize === "fullscreen" ? "collapse" : "outline-maximize",
+          label: dialogSize === "fullscreen" ? "还原弹框" : "全屏",
+          help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
+          variant: "ghost",
+          onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
+        }),
+        ui.iconButton({
+          key: "notes-dialog-close",
+          icon: "close",
+          label: "关闭",
+          help: "关闭",
+          variant: "ghost",
+          onPress: () => {
+            resetNotesDialog();
+            Dialog.Close();
+          },
+        }),
+      ]),
+    ]);
+    return ui.col({ w: "full", px: 16, pt: 16, pb: 8, gap: 4 }, description ? [titleRow, ui.text(description, MUTED)] : [titleRow]);
+  };
+
   const notesDialog = {
     title: "会话笔记",
     layer: "standard",
     radius: 12,
-    onDismiss: () => {
-      if (activeSession) syncArchive(activeSession);
-      preview = false;
-      tab = "current";
-    },
+    onDismiss: resetNotesDialog,
     render: (view, props) => {
       const session = (props.data && props.data.sessionId) || routed();
       const note = normalizeNote(notes.Get(session));
@@ -1101,7 +1131,7 @@ module.exports = plugin.defineWindow((ctx) => {
       return view.Memo(`notes-dialog-${session}`, version, () => {
         if (!session) {
           return ui.frame({ direction: "col", w: "full", h: "full" }, [
-            ui.dialogHeader({ title: "会话笔记", closeLabel: "关闭" }),
+            notesHeader(""),
             ui.col({ w: "full", px: 16, pb: 16 }, [ui.text("请先在主界面打开一个会话，再打开笔记。", MUTED)]),
           ]);
         }
@@ -1213,11 +1243,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
         const allView = ui.col({ ...LIST, key: "notes-all-list" }, allList);
         const dialogChildren = [
-          ui.dialogHeader({
-            title: "会话笔记",
-            description: tab === "all" ? `${all.length} 个会话 · 只读总览` : "仅当前会话可见 · 输入即自动保存",
-            closeLabel: "关闭",
-          }),
+          notesHeader(tab === "all" ? `${all.length} 个会话 · 只读总览` : "仅当前会话可见 · 输入即自动保存"),
           ui.col({ w: "full", minW: 0, grow: 1, minH: 0, gap: 8, px: 16, pb: 16 }, [
             ui.row({ w: "full", gap: 10, align: "center", wrap: true }, [
               ui.segmented({
@@ -1233,15 +1259,6 @@ module.exports = plugin.defineWindow((ctx) => {
             ]),
             tab === "all" ? allView : currentView,
           ]),
-          ui.iconButton({
-            key: "notes-dialog-size",
-            icon: dialogSize === "fullscreen" ? "collapse" : "outline-maximize",
-            label: dialogSize === "fullscreen" ? "还原弹框" : "全屏",
-            help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
-            variant: "ghost",
-            pin: { top: 16, right: 44 },
-            onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
-          }),
         ];
         return ui.frame({ direction: "col", w: "full", h: "full", minW: 0 }, dialogChildren);
       });
