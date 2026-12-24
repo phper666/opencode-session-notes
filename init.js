@@ -1085,7 +1085,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const notesHeader = (description) => {
     const titleRow = ui.row({ w: "full", gap: 8, align: "center", minW: 0 }, [
       ui.text("会话笔记", { size: 15, weight: "semibold", grow: 1, minW: 0 }),
-      ui.row({ gap: 2, align: "center", shrink: false }, [
+      ui.row({ gap: 2, align: "center", shrink: false, mt: -6 }, [
         ui.iconButton({
           key: "notes-dialog-size",
           icon: dialogSize === "fullscreen" ? "collapse" : "outline-maximize",
@@ -1107,7 +1107,7 @@ module.exports = plugin.defineWindow((ctx) => {
         }),
       ]),
     ]);
-    return ui.col({ w: "full", pl: 16, pr: 12, pt: 13, pb: 8, gap: 4 }, description ? [titleRow, ui.text(description, MUTED)] : [titleRow]);
+    return ui.col({ w: "full", pl: 16, pr: 8, pt: 13, pb: 8, gap: 4 }, description ? [titleRow, ui.text(description, MUTED)] : [titleRow]);
   };
 
   const notesDialog = {
