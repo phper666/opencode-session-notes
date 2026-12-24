@@ -526,7 +526,7 @@ module.exports = plugin.defineWindow((ctx) => {
     dirty.Fire();
   }
 
-  const dialogIdForSize = (size) => (size === "fullscreen" ? "notes-fullscreen" : size === "medium" ? "notes-small" : "notes");
+  const dialogIdForSize = (size) => (size === "fullscreen" ? "notes-fullscreen" : "notes");
 
   function setDialogSize(size) {
     if (dialogSize === size) return;
@@ -1233,30 +1233,21 @@ module.exports = plugin.defineWindow((ctx) => {
             ]),
             tab === "all" ? allView : currentView,
           ]),
-          ui.row({ pin: { top: 12, right: 52 }, gap: 2, align: "center" }, [
-            ui.button({
-              icon: dialogSize === "fullscreen" ? "collapse" : "outline-maximize",
-              label: dialogSize === "fullscreen" ? "退出全屏" : "全屏",
-              help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
-              onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
-              ...TOOL,
-              px: 6,
-            }),
-            ui.button({
-              icon: dialogSize === "medium" ? "outline-reset" : "outline-magnifier-minus",
-              label: dialogSize === "medium" ? "还原" : "缩小",
-              help: dialogSize === "medium" ? "恢复大尺寸弹框" : "缩小弹框",
-              onPress: () => setDialogSize(dialogSize === "medium" ? "large" : "medium"),
-              ...TOOL,
-              px: 6,
-            }),
-          ]),
+          ui.iconButton({
+            key: "notes-dialog-size",
+            icon: dialogSize === "fullscreen" ? "collapse" : "outline-maximize",
+            label: dialogSize === "fullscreen" ? "还原弹框" : "全屏",
+            help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
+            variant: "ghost",
+            pin: { top: 12, right: 52 },
+            onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
+          }),
         ];
         return ui.frame({ direction: "col", w: "full", h: "full", minW: 0 }, dialogChildren);
       });
     },
   };
-  for (const [size, id] of [["large", "notes"], ["fullscreen", "notes-fullscreen"], ["medium", "notes-small"]]) {
+  for (const [size, id] of [["large", "notes"], ["fullscreen", "notes-fullscreen"]]) {
     ctx.AddDialog({ ...notesDialog, id, size });
   }
 

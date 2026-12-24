@@ -114,7 +114,6 @@ test("plugin registers expected dialogs, command, shortcut, slash and pill", () 
     ["notes-image", "fullscreen"],
     ["notes", "large"],
     ["notes-fullscreen", "fullscreen"],
-    ["notes-small", "medium"],
   ]);
   assert.equal(registrations.pills.length, 1);
   assert.equal(registrations.pills[0].show().label, "笔记");
@@ -171,7 +170,8 @@ test("code invariants documented to users", () => {
   assert.match(source, /notes-fullscreen/);
   assert.match(source, /pin: \{ top: 12, right: 52 \}/);
   assert.match(source, /outline-maximize/);
-  assert.match(source, /outline-magnifier-minus/);
+  assert.match(source, /ui\.iconButton\(\{/);
+  assert.doesNotMatch(source, /notes-small|outline-magnifier-minus|outline-reset/);
   assert.match(source, /readOnly: true/);
   assert.match(source, /Images\.FromEncoded\(/);
   assert.match(source, /正在加载图片/);
