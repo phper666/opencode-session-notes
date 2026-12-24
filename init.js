@@ -1239,7 +1239,7 @@ module.exports = plugin.defineWindow((ctx) => {
             label: dialogSize === "fullscreen" ? "还原弹框" : "全屏",
             help: dialogSize === "fullscreen" ? "还原弹框大小" : "全屏显示笔记弹框",
             variant: "ghost",
-            pin: { top: 12, right: 52 },
+            pin: { top: 16, right: 44 },
             onPress: () => setDialogSize(dialogSize === "fullscreen" ? "large" : "fullscreen"),
           }),
         ];
