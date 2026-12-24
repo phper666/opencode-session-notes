@@ -28,16 +28,31 @@ function loadPlugin() {
     Set(key, value) { if (key === undefined) map.set("", value); else map.set(key, value); },
     Version() { return 1; },
   });
+  let changedHandler = null;
+  let sel = { start: 0, stop: 0 };
   const editor = {
     text: "",
-    Changed: { Connect() {} },
+    Changed: { Connect(fn) { changedHandler = fn; } },
     Version: () => 1,
     Text() { return this.text; },
     Focus() {},
-    SetText(v) { this.text = v; },
-    SetSelectionUtf16() {},
-    SelectionUtf16: () => ({ start: 0, stop: 0 }),
-    Insert() {},
+    SetText(v) {
+      this.text = String(v);
+      sel = { start: this.text.length, stop: this.text.length };
+      if (changedHandler) changedHandler(this.text);
+    },
+    SetSelectionUtf16(a, b) {
+      sel = { start: a, stop: b };
+      return true;
+    },
+    SelectionUtf16: () => ({ ...sel }),
+    Insert(value) {
+      const inserted = String(value);
+      this.text = this.text.slice(0, sel.start) + inserted + this.text.slice(sel.stop);
+      const pos = sel.start + inserted.length;
+      sel = { start: pos, stop: pos };
+      if (changedHandler) changedHandler(this.text);
+    },
   };
   globalThis.task = { defer: (fn) => fn() };
   const plugin = { defineWindow: (cb) => ({ cb }) };
@@ -77,7 +92,7 @@ function loadPlugin() {
     AddCommand: (c) => registrations.commands.push(c),
   };
   exported.cb(ctx);
-  return { registrations, opened, setRouted: (id) => { routed = id; } };
+  return { registrations, opened, editor, setRouted: (id) => { routed = id; } };
 }
 
 test("manifest and docs agree on contract and entry", () => {
@@ -109,6 +124,25 @@ test("plugin registers expected dialogs, command, shortcut, slash and pill", () 
   opened.length = 0;
   cmd.run();
   assert.equal(opened.length, 0);
+});
+
+test("Enter continues ordered and unordered lists", () => {
+  const { registrations, editor } = loadPlugin();
+  registrations.commands[0].run();
+  editor.Insert("1. 第一项");
+  editor.Insert("\n");
+  assert.equal(editor.Text(), "1. 第一项\n2. ");
+  editor.Insert("第二项");
+  editor.Insert("\n");
+  assert.equal(editor.Text(), "1. 第一项\n2. 第二项\n3. ");
+  editor.Insert("第三项");
+  editor.Insert("\n");
+  assert.equal(editor.Text(), "1. 第一项\n2. 第二项\n3. 第三项\n4. ");
+
+  editor.SetText("  - 子项");
+  editor.SetSelectionUtf16(editor.Text().length, editor.Text().length);
+  editor.Insert("\n");
+  assert.equal(editor.Text(), "  - 子项\n  - ");
 });
 
 test("code invariants documented to users", () => {

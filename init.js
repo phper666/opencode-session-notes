@@ -261,16 +261,56 @@ module.exports = plugin.defineWindow((ctx) => {
     task.defer(() => editor.Focus());
   }
 
+  let lastEditorText = "";
+  let continuingList = false;
+
   function loadEditor(text) {
+    lastEditorText = String(text || "");
     loading = true;
     editor.SetText(text);
     loading = false;
   }
 
+  function nextListPrefix(line) {
+    const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (!m || !m[3].trim()) return "";
+    if (/^\d/.test(m[2])) {
+      const n = parseInt(m[2], 10) + 1;
+      return `${m[1]}${n}${m[2].endsWith(")") ? ")" : "."} `;
+    }
+    return `${m[1]}${m[2]} `;
+  }
+
   editor.Changed.Connect((text) => {
     if (loading) return;
+    const nextText = String(text || "");
+    if (!continuingList) {
+      const sel = editor.SelectionUtf16();
+      if (
+        sel &&
+        sel.start === sel.stop &&
+        sel.start > 0 &&
+        nextText[sel.start - 1] === "\n" &&
+        nextText.length === lastEditorText.length + 1 &&
+        nextText.slice(0, sel.start - 1) + nextText.slice(sel.start) === lastEditorText
+      ) {
+        const lineStart = nextText.lastIndexOf("\n", sel.start - 2) + 1;
+        const prefix = nextListPrefix(nextText.slice(lineStart, sel.start - 1));
+        if (prefix) {
+          continuingList = true;
+          try {
+            editor.SetSelectionUtf16(sel.start, sel.start);
+            editor.Insert(prefix);
+            editor.SetSelectionUtf16(sel.start + prefix.length, sel.start + prefix.length);
+          } finally {
+            continuingList = false;
+          }
+        }
+      }
+    }
+    lastEditorText = String(editor.Text() || nextText);
     const session = targetSession();
-    if (session) put(session, { text, updated: Date.now() });
+    if (session) put(session, { text: lastEditorText, updated: Date.now() });
     dirty.Fire();
   });
 
