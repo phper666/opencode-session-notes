@@ -1107,7 +1107,7 @@ module.exports = plugin.defineWindow((ctx) => {
         }),
       ]),
     ]);
-    return ui.col({ w: "full", px: 16, pt: 16, pb: 8, gap: 4 }, description ? [titleRow, ui.text(description, MUTED)] : [titleRow]);
+    return ui.col({ w: "full", pl: 16, pr: 12, pt: 13, pb: 8, gap: 4 }, description ? [titleRow, ui.text(description, MUTED)] : [titleRow]);
   };
 
   const notesDialog = {
