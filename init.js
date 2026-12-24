@@ -274,36 +274,37 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function nextListPrefix(line) {
-    const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (!m || !m[3].trim()) return "";
-    if (/^\d/.test(m[2])) {
-      const n = parseInt(m[2], 10) + 1;
-      return `${m[1]}${n}${m[2].endsWith(")") ? ")" : "."} `;
-    }
-    return `${m[1]}${m[2]} `;
+    const bullet = /^(\s*)([-*+])\s+(.*)$/.exec(line);
+    if (bullet) return bullet[3].trim() ? `${bullet[1]}${bullet[2]} ` : "";
+    const ordered = /^(\s*)(\d+)([.)、）．])\s*(.*)$/.exec(line);
+    if (!ordered || !ordered[4].trim()) return "";
+    return `${ordered[1]}${parseInt(ordered[2], 10) + 1}${ordered[3]} `;
+  }
+
+  function insertedNewlineIndex(prev, next) {
+    const a = String(prev || "");
+    const b = String(next || "");
+    if (b.length !== a.length + 1) return -1;
+    let p = 0;
+    while (p < a.length && a[p] === b[p]) p++;
+    if (b[p] !== "\n" || b.slice(p + 1) !== a.slice(p)) return -1;
+    return p;
   }
 
   editor.Changed.Connect((text) => {
     if (loading) return;
     const nextText = String(text || "");
     if (!continuingList) {
-      const sel = editor.SelectionUtf16();
-      if (
-        sel &&
-        sel.start === sel.stop &&
-        sel.start > 0 &&
-        nextText[sel.start - 1] === "\n" &&
-        nextText.length === lastEditorText.length + 1 &&
-        nextText.slice(0, sel.start - 1) + nextText.slice(sel.start) === lastEditorText
-      ) {
-        const lineStart = nextText.lastIndexOf("\n", sel.start - 2) + 1;
-        const prefix = nextListPrefix(nextText.slice(lineStart, sel.start - 1));
+      const at = insertedNewlineIndex(lastEditorText, nextText);
+      if (at >= 0) {
+        const lineStart = lastEditorText.lastIndexOf("\n", at - 1) + 1;
+        const prefix = nextListPrefix(lastEditorText.slice(lineStart, at));
         if (prefix) {
           continuingList = true;
           try {
-            editor.SetSelectionUtf16(sel.start, sel.start);
+            editor.SetSelectionUtf16(at + 1, at + 1);
             editor.Insert(prefix);
-            editor.SetSelectionUtf16(sel.start + prefix.length, sel.start + prefix.length);
+            editor.SetSelectionUtf16(at + 1 + prefix.length, at + 1 + prefix.length);
           } finally {
             continuingList = false;
           }
