@@ -160,6 +160,8 @@ test("code invariants documented to users", () => {
   assert.match(source, /ui\.markdown\(\{ key: `md-\$\{i\}`, source: b\.src, size: "small", selectable: true, w: "full", shrink: true, cursor: "text" \}\)/);
   assert.match(source, /System\.CopyText\(/);
   assert.match(source, /wrap\("~~", "~~", "文本"\)/);
+  assert.match(source, /function toggleLivePreview\(\)/);
+  assert.match(source, /livePreview \? "实时预览：开" : "实时预览：关"/);
   assert.match(source, /readOnly: true/);
   assert.match(source, /Images\.FromEncoded\(/);
   assert.match(source, /正在加载图片/);

@@ -114,6 +114,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let activeSession = "";
   let loading = false;
   let preview = false;
+  let livePreview = true;
   let tab = "current";
   let migrated = false;
   let imageViewer = null;
@@ -517,6 +518,11 @@ module.exports = plugin.defineWindow((ctx) => {
     preview = !preview;
     dirty.Fire();
     if (!preview) focusEditor();
+  }
+
+  function toggleLivePreview() {
+    livePreview = !livePreview;
+    dirty.Fire();
   }
 
   function openDialog(sessionId, opts) {
@@ -1079,10 +1085,10 @@ module.exports = plugin.defineWindow((ctx) => {
       const imageStates =
         tab === "all"
           ? all.map((item) => previewImageVersion(item.text || "")).join(";")
-          : preview
+          : preview || livePreview
             ? previewImageVersion(String(editor.Text() || ""))
             : "";
-      const version = `${dirty.Version()}:${session}:${preview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}:${imageStates}`;
+      const version = `${dirty.Version()}:${session}:${preview ? 1 : 0}:${livePreview ? 1 : 0}:${tab}:${archive.Version()}:${editor.Version()}:${imageStates}`;
       return view.Memo(`notes-dialog-${session}`, version, () => {
         if (!session) {
           return ui.frame({ direction: "col", w: "full", h: "full" }, [
@@ -1159,25 +1165,41 @@ module.exports = plugin.defineWindow((ctx) => {
           : [ui.text("还没有任何会话的笔记。回到「当前会话」写一条吧。", MUTED)];
 
         const previewText = String(editor.Text() || "") || "*（空）*";
-        const hint = preview ? "预览模式 · 点「返回编辑」继续写" : "输入即自动保存 · 点「预览」查看渲染效果";
+        const live = !preview && livePreview;
+        const liveH = 180;
+        const editH = live ? PANE_H - liveH - 8 : PANE_H;
+        const hint = preview
+          ? "预览模式 · 点「返回编辑」继续写"
+          : live
+            ? "实时预览 · 输入即自动保存"
+            : "输入即自动保存 · 点「预览」查看渲染效果";
         const currentView = ui.col({ w: "full", grow: 1, minH: 0, gap: 8 }, [
           preview ? ui.text("") : ui.row({ gap: 6, wrap: true }, TOOLS.map(([t, h, fn]) => toolButton(t, h, fn))),
           preview ? ui.col(PREVIEW, previewNodes(previewText))
-            : ui.col({ key: "notes-editor-hit", w: "full", minW: 0, h: PANE_H, cursor: "text", onPress: focusEditor }, [
+            : ui.col({ key: "notes-editor-hit", w: "full", minW: 0, h: editH, cursor: "text", onPress: focusEditor }, [
                 ui.field({
                   key: "notes-editor",
                   editor,
                   multiline: true,
                   mono: true,
                   w: "full",
-                  h: PANE_H,
+                  h: editH,
                   placeholder: "记下待追问的问题…  输入即自动保存",
                   onPaste: (e) => {
                     if (e && e.hasImage) void insertClipboardImage();
                   },
                 }),
               ]),
-          ui.row(ROW, [ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }), ui.text(hint, MUTED)]),
+          live ? ui.col({ ...PREVIEW, h: liveH }, previewNodes(previewText)) : null,
+          ui.row(ROW, [
+            ui.button({ text: preview ? "返回编辑" : "预览", onPress: togglePreview }),
+            ui.button({
+              text: livePreview ? "实时预览：开" : "实时预览：关",
+              help: "边编辑边查看 Markdown 渲染效果（含删除线、列表等）",
+              onPress: toggleLivePreview,
+            }),
+            ui.text(hint, MUTED),
+          ]),
         ]);
 
         const allView = ui.col({ ...LIST, key: "notes-all-list" }, allList);
