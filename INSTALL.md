@@ -5,7 +5,7 @@
 ## 前置条件
 
 - 已安装 OpenCode Desktop V2 与 Git（方式一需可用的 `bash`）
-- 有仓库访问权限（私有仓库需先被邀请为 collaborator，或改为 Public）
+- 可访问 GitHub 仓库 `https://github.com/phper666/opencode-session-notes`（已公开）
 
 ## 方式一：安装脚本（推荐）
 
@@ -47,6 +47,6 @@ git -C ~/.config/opencode/plugins/session-notes pull --ff-only
 
 ## 常见问题
 
-- **克隆失败/仓库不存在**：仓库是私有的，请先让 owner 邀请你为 collaborator，或改为 Public。
+- **克隆失败/仓库不存在**：确认网络可访问 GitHub，并检查仓库地址 `https://github.com/phper666/opencode-session-notes.git`。
 - **Plugins 里看不到 Session Notes**：确认 `~/.config/opencode/plugins/session-notes/plugin.toml` 存在，然后重启 Desktop。
 - **`/note` 或快捷键无反应**：当前需已打开一个会话（`requiresSession: true`）。
